@@ -1,0 +1,45 @@
+{
+  "small_icon" : "pawn.ico",
+  "large_icon" : "rook.ico",
+  "global_spacer" : 20,
+  "child_window_spacer" : 15,
+  "child_window_pixel_offset" : 8,
+  "chess_board_color1" : [255,255,255],
+  "chess_board_color2" : [85, 107, 16],
+  "chess_board_background_colour" : [38,38,38],
+  "chess_board_fields_per_axis" : 8,
+  "allowed_moves_indicator_color" : [60,60,70],
+  "chess_piece_allowed_relative_space" : 0.9,
+  "chess_pieces_folder" : "/home/conrad/Documents/chess-app-2026-02-28/chess-pieces/",
+  "n_move_stalemate_requirement" : 50,
+  "position_repetition_requirenenment" : 3,
+  "default_setup_" : {
+    "white" : {
+      "rook" : ["A1", "H1"],
+      "king" : ["E1"]
+    },
+    "black" : {
+      "king" : ["E8"],
+      "pawn" : ["E7"],
+      "rook" : ["D8"]
+    }
+  },
+  "default_setup" : {
+    "white" : {
+      "rook" : ["A1", "H1"],
+      "knight" : ["B1", "G1"],
+      "bishop" : ["C1", "F1"],
+      "queen" : ["D1"],
+      "king" : ["E1"],
+      "pawn" : ["A2", "B2", "C2", "D2", "E2", "F2", "G2", "H2"]
+    },
+    "black" : {
+      "rook" : ["A8", "H8"],
+      "knight" : ["B8", "G8"],
+      "bishop" : ["C8", "F8"],
+      "queen" : ["D8"],
+      "king" : ["E8"],
+      "pawn" : ["A7", "B7", "C7", "D7", "E7", "F7", "G7", "H7"]
+    }
+  }
+}
