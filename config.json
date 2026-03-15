@@ -10,7 +10,7 @@
   "chess_board_fields_per_axis" : 8,
   "allowed_moves_indicator_color" : [60,60,70],
   "chess_piece_allowed_relative_space" : 0.9,
-  "chess_pieces_folder" : "/home/conrad/Documents/chess-app-2026-02-28/chess-pieces/",
+  "chess_pieces_folder" : "/home/conrad/Development/projects/pychess/chess-pieces/",
   "n_move_stalemate_requirement" : 50,
   "position_repetition_requirenenment" : 3,
   "default_setup_" : {

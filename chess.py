@@ -204,8 +204,7 @@ class Piece:
         if( self.name == "pawn" and self.row == pawn_row and abs(new_position[0] - self.column) == 1 and new_position[1] == move_row and Board.chess_piece_on_square(position=(new_position[0], self.row), white=not self.white) ):
             buffer = Board.chess_piece_on_square(  position=( new_position[0], self.row ), white=not self.white )
             Board.pieces[buffer].render( delete_old=True, render_new=False )
-            Board.captured_pieces.append( Board.pieces[buffer] )
-            del Board.pieces[buffer]
+            Board.pieces.remove( Board.pieces[buffer] )
             capture = True
             en_passant = True
 
@@ -230,8 +229,7 @@ class Piece:
             if( Board.pieces[buffer].name == "king" ):
                 print("you captured the king!!")
             Board.pieces[buffer].render( delete_old=True, render_new=False )
-            Board.captured_pieces.append( Board.pieces[buffer] )
-            del Board.pieces[buffer]
+            Board.pieces.remove( Board.pieces[buffer] )
             capture = True
 
         check = False # for notation
@@ -489,10 +487,11 @@ class GameNotation:
         def __init__(self, name : str, color : bool, position : tuple, new_position : tuple, capture : bool, check : bool, mate : bool, en_passant : bool, castle : bool, pieces_list : list | None = None):
             if(pieces_list == None):
                 pieces_list = Board.pieces
+            colors = [ "black", "white" ]
             self.current_board_position = { "white" : {"pawn" : [], "rook" : [], "knight" : [], "bishop" : [], "queen" : [], "king" : []},
                                             "black" : {"pawn" : [], "rook" : [], "knight" : [], "bishop" : [], "queen" : [], "king" : []} }
-            #for i in pieces_list:
-            #    self.current_board_position[  ]
+            for i in pieces_list:
+                self.current_board_position[ colors[int(i.white)] ][i.name].append( GameNotation.number_to_notation((i.column, i.row)) )
 
             self.name = name
             self.color = color
@@ -601,24 +600,51 @@ class GameNotation:
         GameNotation.active_position_index -= 1
 
         move = GameNotation.moves[GameNotation.active_position_index]
-        piece = Board.chess_piece_on_square( position=move.new_position, white=move.color )
-        Board.render_allowed_moves(piece=0, delete_old=True, render_new=False)
-        Board.pieces[piece].move( new_position=move.old_position, register_move=False )
 
-        # checking for castling; in this case the king move is the one registered with GameNotation and therefore the rook needs to be moved as well
-        if( move.castle == True ):
-            print("castling detected")
+        if(move.castle == False and (move.capture == False or move.en_passant == True)):
+            piece = Board.chess_piece_on_square( position=move.new_position, white=move.color )
+            Board.render_allowed_moves(piece=0, delete_old=True, render_new=False)
+            Board.pieces[piece].move( new_position=move.old_position, register_move=False )
 
-        if( move.capture == True ):
-            move = GameNotation.moves[ GameNotation.active_position_index - 1 ]
-            pos = GameNotation.moves[ GameNotation.active_position_index ].new_position
-            if( move.en_passant == True):
-                pos = ( move.new_position[0] , pos[1])
-                print("en passant")
-            Board.pieces.append( Piece(parent=Board.pieces_layer_tag, name=move.name, position= pos , white=not Board.pieces[piece].white) )                
+        # spawns in a new pawn
+        if( move.en_passant == True ):
+            pos = (move.new_position[0], move.old_position[1])
+            Board.pieces.append( Piece(parent=Board.pieces_layer_tag, name="pawn", position= pos , white=not Board.pieces[piece].white) )                
             Board.pieces[-1].render(offset=Board.current_board_coordinates[0], dimension=Board.current_board_coordinates[1][0]-Board.current_board_coordinates[0][0])
 
-        Board.active_color = not move.color
+        if( (move.capture == True and move.en_passant == False) or move.castle == True ):
+            print("complex revert")
+            current_position = copy.deepcopy(move.current_board_position)
+            target_position = copy.deepcopy(GameNotation.moves[ GameNotation.active_position_index - 1 ].current_board_position)
+            #print(f"current position: {current_position}")
+            #print(f"target position: {target_position}")
+            white = True
+            for color in ["black","white"]:
+                white = not white
+
+                # target position for a color
+                target_pos_color = target_position[color]
+                current_pos_color = current_position[color]
+                
+                for piece_name in target_pos_color:
+                    # removing common elements; list of positions of a single piece for a single color
+                    current = list( set(current_pos_color[piece_name]) - set(target_pos_color[piece_name]) )
+                    target = list( set(target_pos_color[piece_name]) - set(current_pos_color[piece_name]) )
+                    
+                    # spawning in previously (in the move reverted from) captured pieces
+                    for k in target:
+                        Board.pieces.append( Piece(name=piece_name, white=white, position=GameNotation.notation_to_numbers(k), parent=Board.pieces_layer_tag) )
+                        Board.pieces[-1].render( offset=Board.current_board_coordinates[0], dimension=Board.current_board_coordinates[1][0] - Board.current_board_coordinates[0][0] )
+
+                    # capturing pieces
+                    for l in current:
+                        buffer = Board.chess_piece_on_square(  position=GameNotation.notation_to_numbers(l), white=white )
+                        Board.pieces[buffer].render( delete_old=True, render_new=False )
+                        Board.pieces.remove( Board.pieces[buffer] )
+                        
+
+
+        Board.active_color = move.color
 
     def advance_move(callback, sender) -> None:  # unused arguments required by dpg
         if( GameNotation.active_position_index == 0 ):
@@ -1051,7 +1077,7 @@ class Window:
 
 
 def main():
-    Config.load("/home/conrad/Documents/chess-app-2026-02-28/config.json")
+    Config.load("/home/conrad/Development/projects/pychess/config.json")
     Textures.load()
 
     Window.setup()
