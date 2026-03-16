@@ -16,7 +16,8 @@
   "default_setup_" : {
     "white" : {
       "rook" : ["A1", "H1"],
-      "king" : ["E1"]
+      "king" : ["E1"],
+      "pawn" : ["B7"]
     },
     "black" : {
       "king" : ["E8"],

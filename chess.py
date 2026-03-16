@@ -1,10 +1,11 @@
 #!/usr/bin/python3
 
-### TO DO: add position repetition stalemate, game menu, selecting screen when a pawn is promoting
+### TO DO: end of game screen, saving/loading games
 import dearpygui.dearpygui as dpg
 import json
 import os
 import copy
+import time
 
 
 dpg.create_context()
@@ -95,6 +96,64 @@ class Textures:
         return False
 
     data = {}  # key is used for the dimensions of the image, the value for the dpg tag
+
+
+class PromotionPopup:
+    @staticmethod
+    def setup(parent_tag : int):
+        PromotionPopup.parent_tag = parent_tag
+        with dpg.popup(parent_tag, modal=True, tag=PromotionPopup.main_tag, ):
+            dpg.add_text("Promote to")
+            dpg.add_button(label="Rook", callback=PromotionPopup.rook)
+            dpg.add_button(label="Queen", callback=PromotionPopup.queen)
+            dpg.add_button(label="Bishop", callback=PromotionPopup.bishop)
+            dpg.add_button(label="Knight", callback=PromotionPopup.knight)
+
+    @staticmethod
+    def on_close():
+        dpg.configure_item(item=PromotionPopup.main_tag, show=True)        
+
+    @staticmethod
+    def end_promotion() -> None:
+        PromotionPopup.piece.move(PromotionPopup.new_position)
+        PromotionPopup.buffer = ""
+
+    @staticmethod # the move function calls this and breaks; this 'opens' the popup. when a button is clicked
+    def start_promotion(piece, new_position) -> None:
+        PromotionPopup.piece = piece
+        PromotionPopup.new_position = new_position
+        dpg.configure_item(item=PromotionPopup.main_tag, show=True)
+        
+
+    @staticmethod
+    def rook(callback,sender) -> None:
+        PromotionPopup.buffer = "rook"
+        dpg.configure_item(item=PromotionPopup.main_tag, show=False)
+        PromotionPopup.end_promotion()
+
+    @staticmethod
+    def queen(callback,sender) -> None:
+        PromotionPopup.buffer = "queen"
+        dpg.configure_item(item=PromotionPopup.main_tag, show=False)
+        PromotionPopup.end_promotion()
+
+    @staticmethod
+    def bishop(callback,sender) -> None:
+        PromotionPopup.buffer = "bishop"
+        dpg.configure_item(item=PromotionPopup.main_tag, show=False)
+        PromotionPopup.end_promotion()
+
+    @staticmethod
+    def knight(callback,sender) -> None:
+        PromotionPopup.buffer = "knight"
+        dpg.configure_item(item=PromotionPopup.main_tag, show=False)
+        PromotionPopup.end_promotion()
+
+    buffer : str = ""
+    parent_tag : int
+    main_tag : int = dpg.generate_uuid()
+    piece : any
+    new_position : tuple[int,int]
 
 
 class Piece:
@@ -190,7 +249,11 @@ class Piece:
             promotion_row = Config.chess_board_fields_per_axis
         # promoting the actual pawn
         if( self.name == "pawn" and new_position[1] == promotion_row ):
-            self.setup_piece(name="rook", position=new_position, white=self.white)
+            if( PromotionPopup.buffer == "" ):
+                PromotionPopup.start_promotion(self, new_position)
+                return
+            else:
+                self.setup_piece(name=PromotionPopup.buffer, position=new_position, white=self.white)
 
         capture = False # saves the actions for the notation
         en_passant = False
@@ -272,12 +335,20 @@ class Piece:
                     print(f"{Config.n_move_stalemate_requirement}-move rule stalemate")
             pass
 
-        # position repetition 3 times
-        if( len(GameNotation.moves) > Config.position_repetition_requirenenment ):
-            pass
 
         if(register_move == True):
             GameNotation.register_move( piece=self, old_position=old_position, new_position=new_position, capture=capture, check=check, mate=mate, en_passant=en_passant, castle=castle )
+
+            # threefold repetition stalemate (the position gets repeated three times)
+            if( len(GameNotation.moves) > Config.position_repetition_requirenenment ):
+                counter = 1 # the position already exists once. it's the current one
+                current_pos = GameNotation.moves[-1].current_board_position
+                for i in range(len(GameNotation.moves)-1):
+                    if( GameNotation.moves[i].current_board_position == current_pos ):
+                        counter += 1
+                    if( counter >= Config.position_repetition_requirenenment ):
+                        print("repetion stalemate")
+                        break
 
 
     def get_moves(self, pieces_list : list | None = None) -> list:
@@ -478,7 +549,7 @@ class Piece:
     column = 0 # from 1 to (usually) 8, as defined in conf; normally denoted by letters from 'A' to 'H'
     row = 0 # from 1(top) to (usually) 8(bottom), as defined in conf; this is flipped compared to the "normal" notation
     points: int = 1  # Worth in points of the piece;   pawn : 1 (point), knight&bishop 3, rook : 5, queen : 9
-    get_move_function = get_pawn_moves # func pointer
+    get_move_function = get_pawn_moves # function pointer
 
 
 # used to save the moves made in the current game
@@ -589,6 +660,7 @@ class GameNotation:
             return GameNotation.moves[-1]
         return None
 
+    @staticmethod
     def revert_move(callback, sender) -> None:  # unused arguments required by dpg
         # checking if any move, which could be reverted, has been played
         if( len(GameNotation.moves) < 1 ):
@@ -613,11 +685,10 @@ class GameNotation:
             Board.pieces[-1].render(offset=Board.current_board_coordinates[0], dimension=Board.current_board_coordinates[1][0]-Board.current_board_coordinates[0][0])
 
         if( (move.capture == True and move.en_passant == False) or move.castle == True ):
-            print("complex revert")
+
             current_position = copy.deepcopy(move.current_board_position)
             target_position = copy.deepcopy(GameNotation.moves[ GameNotation.active_position_index - 1 ].current_board_position)
-            #print(f"current position: {current_position}")
-            #print(f"target position: {target_position}")
+
             white = True
             for color in ["black","white"]:
                 white = not white
@@ -646,6 +717,7 @@ class GameNotation:
 
         Board.active_color = move.color
 
+    @staticmethod
     def advance_move(callback, sender) -> None:  # unused arguments required by dpg
         if( GameNotation.active_position_index == 0 ):
             return
@@ -659,6 +731,13 @@ class GameNotation:
         Board.pieces[piece].move( new_position=move.new_position, register_move=False )
         Board.active_color = not move.color
         GameNotation.active_position_index += 1
+
+    @staticmethod
+    def clear():
+        GameNotation.starting_position.clear()
+        GameNotation.moves.clear()
+        GameNotation.active_position_index = 0
+        
 
     starting_position : dict = {}
     moves : list[Move] = []
@@ -960,8 +1039,10 @@ class Menu:
     def setup(parent_tag : int):
         Menu.parent_tag = parent_tag
         with dpg.child_window(parent=parent_tag, tag=Menu.window_tag, label="Menu"):
-            with dpg.group(horizontal=True):
+            with dpg.group(horizontal=True, tag=Menu.game_options_group):
                 dpg.add_button(tag=Menu.start_game_button_tag, label="Start Game", callback=Menu.start_game_button_click)
+                dpg.add_button(tag=Menu.stop_game_button_tag, label="Stop Game", enabled=False, callback=Menu.stop_game_button_click)
+            with dpg.group(horizontal=True, tag=Menu.revert_advance_move_group):
                 dpg.add_button(tag=Menu.revert_button_tag, label="Revert Move", callback=GameNotation.revert_move)
                 dpg.add_button(tag=Menu.advance_button_tag, label="Redo Move", callback=GameNotation.advance_move)
             pass
@@ -972,14 +1053,25 @@ class Menu:
     @staticmethod
     def start_game_button_click(callback, sender) -> None:  # unused arguments required by dpg
         dpg.configure_item(item=Menu.start_game_button_tag, label="New Game")
+        dpg.configure_item(item=Menu.stop_game_button_tag, enabled=True)
         Board.clear(clear_chess_board=False, clear_pieces=True, clear_allowed_moves=True)
         Board.setup_pieces()
+        Board.active_color = True
+
+    @staticmethod
+    def stop_game_button_click(callback, sender):
+        Board.clear(False, True, True)
+        GameNotation.clear()
+        dpg.configure_item(item=Menu.stop_game_button_tag, enabled=False)
 
 
     parent_tag : int
     window_tag : int = dpg.generate_uuid()
-    horizontal_group_tag : int = dpg.generate_uuid()
+    game_options_group : int = dpg.generate_uuid()
     start_game_button_tag : int = dpg.generate_uuid()
+    stop_game_button_tag : int = dpg.generate_uuid()
+
+    revert_advance_move_group : int = dpg.generate_uuid()
     revert_button_tag : int = dpg.generate_uuid()
     advance_button_tag : int = dpg.generate_uuid()
 
@@ -1081,7 +1173,7 @@ def main():
     Textures.load()
 
     Window.setup()
-
+    PromotionPopup.setup(Menu.start_game_button_tag)
     GameNotation.setup(Config.default_setup)
 
     dpg.create_viewport(title="Chess", large_icon=Config.large_icon, small_icon=Config.small_icon)
