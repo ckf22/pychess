@@ -11,18 +11,17 @@
   "allowed_moves_indicator_color" : [60,60,70],
   "chess_piece_allowed_relative_space" : 0.9,
   "chess_pieces_folder" : "/home/conrad/Development/projects/pychess/chess-pieces/",
+  "default_saving_folder" : "/home/conrad/Development/projects/pychess/saved-games/",
   "n_move_stalemate_requirement" : 50,
   "position_repetition_requirenenment" : 3,
   "default_setup_" : {
     "white" : {
-      "rook" : ["A1", "H1"],
+      "rook" : ["A6", "H7"],
       "king" : ["E1"],
-      "pawn" : ["B7"]
+      "pawn" : ["B6"]
     },
     "black" : {
-      "king" : ["E8"],
-      "pawn" : ["E7"],
-      "rook" : ["D8"]
+      "king" : ["E8"]
     }
   },
   "default_setup" : {

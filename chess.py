@@ -1,6 +1,6 @@
 #!/usr/bin/python3
 
-### TO DO: end of game screen, saving/loading games
+### TO DO: saving/loading games
 import dearpygui.dearpygui as dpg
 import json
 import os
@@ -28,11 +28,13 @@ class Config:
                     except Exception as e:
                         print(f"'{i}' is not a valid variable name")
                         print(e)
+                        print("fish1")
                 else:
                     print(f"the name '{i}' is already used in this scope")
 
         except Exception as e:
             print(e)
+            print("fish2")
 
     filename = ""
     data = {}
@@ -65,7 +67,6 @@ class Textures:
                     print("fck")
         except Exception as e:
             print(e)
-        # print(Textures.data)
 
     @staticmethod
     def get_texture_tag(name) -> int:
@@ -118,7 +119,9 @@ class PromotionPopup:
         PromotionPopup.piece.move(PromotionPopup.new_position)
         PromotionPopup.buffer = ""
 
-    @staticmethod # the move function calls this and breaks; this 'opens' the popup. when a button is clicked
+    # the move function calls this and breaks; this 'opens' the popup. when a button is clicked
+    # the end_promotion_function is run which calls the move function back, this time the piece promotes to the piece specified by the user
+    @staticmethod 
     def start_promotion(piece, new_position) -> None:
         PromotionPopup.piece = piece
         PromotionPopup.new_position = new_position
@@ -303,6 +306,7 @@ class Piece:
             # check for checkmate
             if( buffer == False ): 
                 print(f"checkmate for king")
+                EndOfGame.show(f"Checkmate for { list(["black","white"]) [int(not self.white)] }")
                 mate = True
             else:
                 print(f"check")
@@ -311,6 +315,7 @@ class Piece:
         else: # stalemate
             if( buffer == False ):
                 print(f"stalemate")
+                EndOfGame.show(f"Stalemate\n{ list(["Black","White"]) [int(not self.white)] } king has no legal move")
 
         # checking for insufficient mating material
         if(capture == True):
@@ -322,6 +327,7 @@ class Piece:
                 # a pawn can promote and provides sufficient checkmating material
                 if( not "pawn" in [f.name for f in Board.pieces] ):
                     print(f"insufficient mating material")
+                    EndOfGame.show(f"Stalemate\nInsufficient mating material")
 
         # 50 move rule
         if( len(GameNotation.moves) >= Config.n_move_stalemate_requirement ):
@@ -333,6 +339,7 @@ class Piece:
                     break
                 if( i == len(relevant_moves) - 1 ):
                     print(f"{Config.n_move_stalemate_requirement}-move rule stalemate")
+                    EnfOfGame.show(f"{Config.n_move_stalemate_requirement}-move rule stalemate")
             pass
 
 
@@ -348,6 +355,7 @@ class Piece:
                         counter += 1
                     if( counter >= Config.position_repetition_requirenenment ):
                         print("repetion stalemate")
+                        EndOfGame.show("Stalemate\nThreefold repetition")
                         break
 
 
@@ -555,14 +563,16 @@ class Piece:
 # used to save the moves made in the current game
 class GameNotation:
     class Move:
-        def __init__(self, name : str, color : bool, position : tuple, new_position : tuple, capture : bool, check : bool, mate : bool, en_passant : bool, castle : bool, pieces_list : list | None = None):
+        def __init__(self, name : str, color : bool, position : tuple, new_position : tuple, capture : bool, check : bool, mate : bool,
+             en_passant : bool, castle : bool, create_position : bool = True, pieces_list : list | None = None):
             if(pieces_list == None):
                 pieces_list = Board.pieces
-            colors = [ "black", "white" ]
-            self.current_board_position = { "white" : {"pawn" : [], "rook" : [], "knight" : [], "bishop" : [], "queen" : [], "king" : []},
-                                            "black" : {"pawn" : [], "rook" : [], "knight" : [], "bishop" : [], "queen" : [], "king" : []} }
-            for i in pieces_list:
-                self.current_board_position[ colors[int(i.white)] ][i.name].append( GameNotation.number_to_notation((i.column, i.row)) )
+            if(create_position == True):
+                colors = [ "black", "white" ]
+                self.current_board_position = { "white" : {"pawn" : [], "rook" : [], "knight" : [], "bishop" : [], "queen" : [], "king" : []},
+                                                "black" : {"pawn" : [], "rook" : [], "knight" : [], "bishop" : [], "queen" : [], "king" : []} }
+                for i in pieces_list:
+                    self.current_board_position[ colors[int(i.white)] ][i.name].append( GameNotation.number_to_notation((i.column, i.row)) )
 
             self.name = name
             self.color = color
@@ -613,7 +623,7 @@ class GameNotation:
         check : bool
         capture : bool
         mate : bool
-        notation: str
+        notation : str
         en_passant : bool
         castle : bool
         current_board_position : dict
@@ -673,18 +683,18 @@ class GameNotation:
 
         move = GameNotation.moves[GameNotation.active_position_index]
 
-        if(move.castle == False and (move.capture == False or move.en_passant == True)):
+        if(move.castle == False and (move.capture == False or move.en_passant == True) and False):
             piece = Board.chess_piece_on_square( position=move.new_position, white=move.color )
             Board.render_allowed_moves(piece=0, delete_old=True, render_new=False)
             Board.pieces[piece].move( new_position=move.old_position, register_move=False )
 
         # spawns in a new pawn
-        if( move.en_passant == True ):
+        if( move.en_passant == True and False):
             pos = (move.new_position[0], move.old_position[1])
             Board.pieces.append( Piece(parent=Board.pieces_layer_tag, name="pawn", position= pos , white=not Board.pieces[piece].white) )                
             Board.pieces[-1].render(offset=Board.current_board_coordinates[0], dimension=Board.current_board_coordinates[1][0]-Board.current_board_coordinates[0][0])
 
-        if( (move.capture == True and move.en_passant == False) or move.castle == True ):
+        if( (move.capture == True and move.en_passant == False) or move.castle == True or True ):
 
             current_position = copy.deepcopy(move.current_board_position)
             target_position = copy.deepcopy(GameNotation.moves[ GameNotation.active_position_index - 1 ].current_board_position)
@@ -733,11 +743,84 @@ class GameNotation:
         GameNotation.active_position_index += 1
 
     @staticmethod
-    def clear():
-        GameNotation.starting_position.clear()
+    def clear() -> None:
+        #GameNotation.starting_position.clear()
         GameNotation.moves.clear()
         GameNotation.active_position_index = 0
+
+    @staticmethod
+    def save_game(filename : str) -> None:
+        try:
+            file = open( os.path.join(Config.default_saving_folder, filename), 'w' )
+        except:
+            return
+
+        gamehistory : list[dict] = []
+        for i in GameNotation.moves:
+            buffer = {"name" : i.name,
+                      "color" : i.color,
+                      "capture" : i.capture,
+                      "check" : i.check,
+                      "mate" : i.mate,
+                      "castle" : i.castle,
+                      "en_passant" : i.en_passant,
+                      "old_position" : list(i.old_position),
+                      "new_position" : list(i.new_position),
+                      "current_board_position" : i.current_board_position}
+            gamehistory.append(buffer)
+
+        data = {"starting_position" : GameNotation.starting_position,
+                "active_color" : list(["black","white"]) [int(Board.active_color)],
+                "game_history" : gamehistory}
+
+        json.dump(data, file)
+        file.close()
+
+    @staticmethod
+    def load_game(filename : str) -> None:
+        try:
+            file = open( os.path.join(Config.default_saving_folder, filename), 'r' )
+            data = json.load(file)
+        except:
+            return
+
+        GameNotation.clear()
+        Board.clear(clear_chess_board=False)
         
+        colors = ["black", "white"]
+        Board.active_color = bool( colors.index(data["active_color"]) )
+        GameNotation.starting_position = data["starting_position"]
+
+        buffer = data["game_history"]
+
+        for i in buffer:
+            app = GameNotation.Move( name=i["name"], color=i["color"], position=i["old_position"], new_position=i["new_position"],
+                 check=i["check"], en_passant=i["en_passant"], capture=i["capture"], mate=i["mate"], castle=i["castle"], create_position=False )
+            app.current_board_position = i["current_board_position"]
+            GameNotation.moves.append( app )
+            #GameNotation.moves[-1].current_board_position=i["current_board_position"]
+
+        GameNotation.active_position_index = 0
+
+        if( len(GameNotation.moves) == 0 ):
+            return
+
+        current_move = GameNotation.moves[-1].current_board_position
+        Board.captured_pieces.clear()
+        for i in Board.pieces:
+            i.render(render_new=False, delete_old=True)
+        Board.pieces.clear()
+
+        for piece_name in current_move[ colors[0] ]:
+            for position in current_move[ colors[0] ][piece_name]:
+                Board.pieces.append( Piece(name=piece_name, white=False, parent=Board.pieces_layer_tag, position=GameNotation.notation_to_numbers(position)) )
+        for piece_name in current_move[ colors[1] ]:
+            for position in current_move[ colors[1] ][piece_name]:
+                Board.pieces.append( Piece(name=piece_name, white=True, parent=Board.pieces_layer_tag, position=GameNotation.notation_to_numbers(position)) )
+
+        Board.render_pieces(offset=Board.current_board_coordinates[0], width=Board.current_board_coordinates[1][0] - Board.current_board_coordinates[0][0],
+            height=Board.current_board_coordinates[1][1] - Board.current_board_coordinates[0][1])
+
 
     starting_position : dict = {}
     moves : list[Move] = []
@@ -965,8 +1048,6 @@ class Board:
                             radius=field_size / 6, color=Config.allowed_moves_indicator_color, thickness=5,
                             parent=Board.allowed_move_layer_tag, tag=Board.allowed_moves[(column, row)]
                         )
-                    #else:
-                    #    print(f"field {(column,row)} already exists")
 
                 Board.allowed_moves_shown = True
             except Exception as e:
@@ -1033,6 +1114,50 @@ class Board:
     child_window_tag = dpg.generate_uuid()
     board_rectangles = []
 
+
+class EndOfGame:
+    @staticmethod
+    def setup(parent : int):
+        EndOfGame.parent_tag = parent
+        with dpg.popup(parent, modal=True, tag=EndOfGame.main_tag):
+            pass
+
+    @staticmethod
+    def show(message : str, width : int = 300, height : int = 180):
+        for i in EndOfGame.sub_tags:
+            if( dpg.does_item_exist(i) ):
+                dpg.delete_item(i)
+        EndOfGame.sub_tags.clear()
+
+        EndOfGame.sub_tags.append( dpg.generate_uuid() )
+        EndOfGame.sub_tags.append( dpg.generate_uuid() )
+        EndOfGame.sub_tags.append( dpg.generate_uuid() )
+        EndOfGame.sub_tags.append( dpg.generate_uuid() )
+        dpg.add_text(message, parent=EndOfGame.main_tag, tag=EndOfGame.sub_tags[-1])
+        with dpg.group(horizontal=True, parent=EndOfGame.main_tag, tag=EndOfGame.sub_tags[-2]):
+            dpg.add_button(label="New Game", tag=EndOfGame.sub_tags[-3], callback=EndOfGame.new_game_callback)
+            dpg.add_button(label="Save Game", tag=EndOfGame.sub_tags[-4], callback=EndOfGame.save_game_callback)
+
+        dpg.configure_item(item=EndOfGame.main_tag, show=True, min_size=(width,height) )
+        EndOfGame.active = True
+
+    @staticmethod
+    def new_game_callback(callback, sender):
+        dpg.configure_item(item=EndOfGame.main_tag, show=False)
+        Menu.start_game_button_click(0,0)
+
+    @staticmethod
+    def save_game_callback(callback, sender):
+        filename = "test.json"
+        GameNotation.save_game( filename )
+        dpg.configure_item(item=EndOfGame.main_tag, show=False)
+
+    active : bool = False
+    main_tag : int = dpg.generate_uuid()
+    sub_tags = []
+    parent_tag : int
+
+
 # used as window part responsible for actions such as starting a new game
 class Menu:
     @staticmethod
@@ -1045,6 +1170,10 @@ class Menu:
             with dpg.group(horizontal=True, tag=Menu.revert_advance_move_group):
                 dpg.add_button(tag=Menu.revert_button_tag, label="Revert Move", callback=GameNotation.revert_move)
                 dpg.add_button(tag=Menu.advance_button_tag, label="Redo Move", callback=GameNotation.advance_move)
+            with dpg.group(horizontal=True, tag=Menu.save_load_group_tag):
+                dpg.add_button(tag=Menu.save_button_tag, label="Save Game", callback=Menu.save_game_button_click)
+                dpg.add_button(tag=Menu.load_button_tag, label="Load Game", callback=Menu.load_game_button_click)
+            dpg.add_text(label="", show=False, tag=Menu.poup_parent_tag)
             pass
     @staticmethod
     def resize(pos : tuple[int,int], width : int, height : int) -> None:
@@ -1054,6 +1183,7 @@ class Menu:
     def start_game_button_click(callback, sender) -> None:  # unused arguments required by dpg
         dpg.configure_item(item=Menu.start_game_button_tag, label="New Game")
         dpg.configure_item(item=Menu.stop_game_button_tag, enabled=True)
+        GameNotation.clear()
         Board.clear(clear_chess_board=False, clear_pieces=True, clear_allowed_moves=True)
         Board.setup_pieces()
         Board.active_color = True
@@ -1063,6 +1193,16 @@ class Menu:
         Board.clear(False, True, True)
         GameNotation.clear()
         dpg.configure_item(item=Menu.stop_game_button_tag, enabled=False)
+
+    @staticmethod
+    def save_game_button_click(callback, sender):
+        filename = "test.json"
+        GameNotation.save_game(filename)
+
+    @staticmethod
+    def load_game_button_click(callback, sender):
+        filename = "test.json"
+        GameNotation.load_game(filename)
 
 
     parent_tag : int
@@ -1074,6 +1214,11 @@ class Menu:
     revert_advance_move_group : int = dpg.generate_uuid()
     revert_button_tag : int = dpg.generate_uuid()
     advance_button_tag : int = dpg.generate_uuid()
+    poup_parent_tag : int = dpg.generate_uuid()
+        
+    save_load_group_tag : int = dpg.generate_uuid()
+    save_button_tag : int = dpg.generate_uuid()
+    load_button_tag : int = dpg.generate_uuid()
 
 
 def placeholder() -> None:  # used to define variables in Element as function pointers
@@ -1175,6 +1320,7 @@ def main():
     Window.setup()
     PromotionPopup.setup(Menu.start_game_button_tag)
     GameNotation.setup(Config.default_setup)
+    EndOfGame.setup(Menu.poup_parent_tag)
 
     dpg.create_viewport(title="Chess", large_icon=Config.large_icon, small_icon=Config.small_icon)
     dpg.show_viewport()

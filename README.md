@@ -2,7 +2,7 @@ Local Chess Application
 -----------------------
 
 This program requires PYTHON 3.12 or higher and the 'dearpygui' libary, which can be installed via the following command:
-'pip install dearpygui'
+'pip install dearpygui' or (depending on your system) using pipx: 'pipx install dearpygui'
 
 Should you get the error '/usr/bin/python3^M: bad interpreter: No such file or directory' when executing chess.py,
 the following command will resolve this problem: 'sed -i -e 's/\r$//' chess.py'
