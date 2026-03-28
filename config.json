@@ -2,9 +2,10 @@
   "small_icon" : "pawn.ico",
   "large_icon" : "rook.ico",
   "global_spacer" : 20,
-  "child_window_spacer" : 15,
+  "child_window_spacer" : 30,
   "child_window_pixel_offset" : 8,
-  "chess_board_color1" : [255,255,255],
+  "chess_board_relative_to_square_label_size" : 0.4,
+  "chess_board_color1" : [220,220,220],
   "chess_board_color2" : [85, 107, 16],
   "chess_board_background_colour" : [38,38,38],
   "chess_board_fields_per_axis" : 8,
@@ -13,7 +14,7 @@
   "chess_pieces_folder" : "/home/conrad/Development/projects/pychess/chess-pieces/",
   "default_saving_folder" : "/home/conrad/Development/projects/pychess/saved-games/",
   "n_move_stalemate_requirement" : 50,
-  "position_repetition_requirenenment" : 3,
+  "position_repetition_requirement" : 3,
   "default_setup_" : {
     "white" : {
       "rook" : ["A6", "H7"],
