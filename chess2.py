@@ -120,6 +120,9 @@ class Position:
     def to_str(self) -> str:
         return str(string.ascii_uppercase)[self.file] + str( - self.rank + Config.chess_board_fields_per_axis )
 
+    def __str__(self) -> str:
+        return self.to_str()
+
     def legal(self) -> bool:
         return self.file >= 0 and self.rank >= 0 and self.file < Config.chess_board_fields_per_axis and self.rank < Config.chess_board_fields_per_axis
 
@@ -166,9 +169,10 @@ class GameLogic:
 
         def __eq__(self, other) -> bool:
             try:
-                buffer = self.color == other.color and self.name == other.name
+                buffer = self.color == other.color and self.piece == other.piece
                 return buffer
             except:
+                raise Exception(f"invalid comparison beetween 'GameLogic.Piece' and {str(type(other))}")
                 return False
 
         def texture_tag(self) -> int:
@@ -183,18 +187,22 @@ class GameLogic:
 
     class MoveGen:
         @staticmethod
+        def unchecked_moves(position : 'Position', piece : 'GameLogic.Piece') -> list['Position']:
+            return GameLogic.MoveGen.MOVE_FUNCTIONS[piece.name](position)
+
+        @staticmethod
         def init():
             GameLogic.MoveGen.PAWN_PROMOTION_ROWS = {COLOR.WHITE : 0, COLOR.BLACK : Config.chess_board_fields_per_axis-1}
             # -1 because the count starts at 0; another -1 because it's the second to last row
             GameLogic.MoveGen.PAWN_STARTING_ROWS = {COLOR.BLACK : 1, COLOR.WHITE : Config.chess_board_fields_per_axis-2}
             GameLogic.MoveGen.PAWN_MOVE_DIRECTION = {COLOR.WHITE : -1, COLOR.BLACK : 1}   
             
-            GameLogic.MoveGen.MOVE_FUNCTIONS = {PIECES.PAWN : GameLogic.MoveGen.pawn_moves}      
+            GameLogic.MoveGen.MOVE_FUNCTIONS = {PIECES.PAWN : GameLogic.MoveGen.pawn_moves, PIECES.KING : GameLogic.MoveGen.king_moves}      
             
         @staticmethod
         def pawn_moves(position : 'Position') -> list['Position']:
             moves = []
-
+            return moves
             pass
 
         @staticmethod
@@ -232,16 +240,6 @@ class GameLogic:
         for i in range(Config.chess_board_fields_per_axis):
             GameLogic.board.append( copy.deepcopy(buffer) )
 
-        # setting up pieces
-        black_pieces = Config.default_setup["black"]
-        white_pieces = Config.default_setup["white"]
-
-        print(f"black pieces: {black_pieces}")
-        print(f"white pieces: {white_pieces}")
-
-        color = COLOR.BLACK
-        for i in black_pieces:
-            pass
 
     @staticmethod
     def move(old_position : 'Position', new_position : 'Position', allow_captures : bool = False) -> None:
@@ -265,7 +263,7 @@ class GameLogic:
     @staticmethod
     def capture(position : 'Position') -> None:
         piece = GameLogic.get_piece(position)
-        if( piece == None ):
+        if( piece is None ):
             raise Exception(f"square {position.to_str()} is empty")
 
         drawcall = DrawCall(piece=piece, old_position=position, current_position=position, delete_piece=True)
@@ -315,6 +313,44 @@ class GameLogic:
 
 # responsible for saving/loading games, handling the move currently displayed
 class GameManager:
+    class Move:
+        def __init__(self, piece : 'GameLogic.Piece', old_position : 'Position', mew_position : 'Position', notation_hints : list[str], additional_data : dict):
+            self.piece = piece
+            self.old_position = old_position
+            self.new_position = new_position
+            self.metadata = additional_data
+            
+        def execute_move() -> None:
+            pass
+
+        def revert_move() -> None:
+            pass
+
+        # creates a list of 'DrawCall'-objects which execute the move graphically
+        def generate_drawcalls() -> list['DrawCall']:
+            pass
+
+        piece : 'GameLogic.Piece'
+        notation : str
+        old_posiion : 'Position'
+        new_position : 'Position'
+        # used to save everything else that's happening during a move e.g. which piece was captured, a second move for the rook when the king castles
+        metadata : dict
+
+    @staticmethod
+    def setup() -> None:
+        GameManager.setup_pieces()
+
+    @staticmethod
+    def setup_pieces() -> None:
+        data : dict[str,list[str]] = Config.default_setup
+        for color in COLOR:
+            buffer = data[color.name.lower()]
+            for i in buffer:
+                piece = PIECES.get_name(i)
+                for j in buffer[i]:
+                    GameLogic.spawn_piece(piece, color, Position(j))
+            
     @staticmethod
     def start_game() -> None:
         pass
@@ -332,7 +368,7 @@ class GameManager:
         pass
 
     @staticmethod
-    def execute_displayed_move() -> None:
+    def execute_displayed_move(position : 'Position') -> None:
         pass
 
     @staticmethod
@@ -346,12 +382,13 @@ class GameManager:
     @staticmethod
     def click(position : 'Position'):
         if( GameManager.allowed_moves_displayed ):
-            pass
+            if( position in GameManager.allowed_moves_current ):
+                GameManager.execute_displayed_move(  )
 
     active_position : 'Position'
     active_color : 'COLOR' = COLOR.WHITE
     allowed_moves_displayed : bool = False
-    allowed_moves_current : list['Position']
+    allowed_moves_current : list['Position'] = []
 
 
 class DrawCall:
@@ -363,16 +400,11 @@ class DrawCall:
         self.rendered_tag = dpg.generate_uuid()
 
     def __eq__(self, other) -> bool:
-        print("comparison at 'DrawCall'")
+        #print("comparison at 'DrawCall'")
         try:
             return self.piece == other.piece and self.current_position == other.current_position and self.delete_piece == other.delete_piece
         except:
             return False
-
-    def __hash__(self):
-        print("'DrawCall' hashed; for some reason")
-        buffer = str(self.rendered_tag) + str(delete_piece) + old_position.to_str() + current_position.to_str() + self.piece.color.name + self.piece.name.name
-        return hash(buffer)
 
     def invert(self) -> 'DrawCall':
         ret = DrawCall(piece=self.piece, old_position=self.current_position, current_position=self.old_position, delete_piece=False)
@@ -382,6 +414,14 @@ class DrawCall:
             # this avoids moving another piece
             self.old_position = self.current_position
         return ret
+
+    @staticmethod
+    def combine(var1 : 'DrawCall', var2 : 'DrawCall') -> 'DrawCall':
+        if( not var1.current_position == var2.old_position ):
+            raise Exception(f"Combining two 'DrawCall'-Objects failed: incoherent positions ")
+        var2.old_position = var1.old_position
+        var2.delete_piece = var1.delete_piece or var2.delete_piece
+        return var2
 
 
     piece : 'GameLogic.Piece'
@@ -773,49 +813,49 @@ class Window:
     ]
 
 
-
-def main():
-    Config.load("/home/conrad/Development/projects/pychess/config.json")
-    Textures.load()
-
-    GameLogic.init()
-
-    Window.setup()
-
-    GameLogic.spawn_piece(name=PIECES.KING, color=COLOR.BLACK, position=Position((1,1)))
-
-    GameLogic.spawn_piece(name=PIECES.KING, color=COLOR.WHITE, position=Position((2,2)))
-
-
-    dpg.create_viewport(title="Chess", large_icon=Config.large_icon, small_icon=Config.small_icon)
-    dpg.show_viewport()
-    dpg.setup_dearpygui()
-    i = 0
-    while dpg.is_dearpygui_running():
-        #if( i % 400 == 150 ):
-        #    RenderedBoard.render_allowed_moves([Position((7,7)),Position((2,2)),Position((2,1))])
-        #if( i % 400 == 300 ):
-        #    RenderedBoard.clear_allowed_moves()
-        #if( i % 400 == 0 ):
-        #    RenderedBoard.render_allowed_moves([Position((5,5)),Position("a2"),Position((2,1))])
-        if( i % 200 == 80 ):
+def loop_test(i):
+    if( i % 200 == 80 ):
             #test = DrawCall(piece=GameLogic.Piece(COLOR.WHITE, PIECES.KING), old_position=Position((2, 2)),
             #                current_position=Position((1, 1)), delete_piece=False)
             #test2 = DrawCall(piece=GameLogic.Piece(COLOR.BLACK, PIECES.KING), old_position=Position((1, 1)),
             #                current_position=Position((1, 1)), delete_piece=True)
             #RenderedBoard.update_pieces([test,test2])
-            GameLogic.move( Position((2,2)), Position((1,1)), True )
-            GameLogic.promote_piece( Position((1,1)), GameLogic.Piece(COLOR.BLACK, PIECES.KNIGHT) )
-        if( i % 200 == 180 ):
+        GameLogic.move( Position((2,2)), Position((1,1)), True )
+        GameLogic.promote_piece( Position((1,1)), GameLogic.Piece(COLOR.BLACK, PIECES.KNIGHT) )
+    if( i % 200 == 180 ):
             #test = DrawCall(piece=GameLogic.Piece(COLOR.WHITE, PIECES.KING), old_position=Position((1, 1)),
             #                current_position=Position((2, 2)), delete_piece=False)
             #RenderedBoard.update_pieces([test])
-            GameLogic.move( Position((1,1)), Position((2,2)) )
-            GameLogic.promote_piece( Position((2,2)), GameLogic.Piece(COLOR.WHITE, PIECES.ROOK) )
+        GameLogic.move( Position((1,1)), Position((2,2)) )
+        GameLogic.promote_piece( Position((2,2)), GameLogic.Piece(COLOR.WHITE, PIECES.ROOK) )
 
-        #if( i == 520 ):
-        #    RenderedBoard.update_pieces([test.invert()])
+import random
 
+def main():
+    Config.load("/home/conrad/Development/projects/pychess/config.json")
+    Textures.load()
+
+    Window.setup()
+
+    GameLogic.init()
+    GameManager.setup()
+
+
+    dpg.create_viewport(title="Chess", large_icon=Config.large_icon, small_icon=Config.small_icon)
+    dpg.show_viewport()
+    dpg.setup_dearpygui()
+    
+    #b = [f+'1' for f in "ABCDEFGH"] + [f+'2' for f in "ABCDEFGH"] + [f+'7' for f in "ABCDEFGH"] + [f+'8' for f in "ABCDEFGH"]
+    #pos = [Position(f) for f in list( b ) ]
+    i = 0
+    while dpg.is_dearpygui_running():
+        #loop_test(i)
+        #if( i % 100 == 0 ):
+        #    c = random.choice(pos)
+        #    GameLogic.capture(c)
+        #    pos.remove(c)
+        #if( pos == [] ):
+        #    break
         dpg.render_dearpygui_frame()
         i += 1
 
