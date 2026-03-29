@@ -15,7 +15,7 @@
   "default_saving_folder" : "/home/conrad/Development/projects/pychess/saved-games/",
   "n_move_stalemate_requirement" : 50,
   "position_repetition_requirement" : 3,
-  "default_setup_" : {
+  "default_setup" : {
     "white" : {
       "rook" : ["A6", "H7"],
       "king" : ["E1"],
@@ -25,7 +25,7 @@
       "king" : ["E8"]
     }
   },
-  "default_setup" : {
+  "default_setup_" : {
     "white" : {
       "rook" : ["A1", "H1"],
       "knight" : ["B1", "G1"],

@@ -42,6 +42,7 @@ class Textures:
     @staticmethod
     def load() -> None:
         try:
+            logging.log(logging.INFO, "loading textures...")
             texture_dictionary = os.listdir(Config.chess_pieces_folder)
             for i in texture_dictionary:
                 try:
@@ -50,7 +51,7 @@ class Textures:
                     # in case multiple files share the same name before the file extension
                     if( Textures.does_texture_name_exist(i) == False ):
                         Textures.data[key] = dpg.generate_uuid()
-                        print(f"{key[2]}: '{Textures.data[key]}'")
+                        #print(f"{key[2]}: '{Textures.data[key]}'")
                         with dpg.texture_registry():
                             dpg.add_static_texture(width, height, data, tag=Textures.data[key])
                     else:
@@ -60,6 +61,7 @@ class Textures:
         except Exception as e:
             logging.error(f"failure while parsing texture dictionary '{Config.chess_pieces_folder}': {e}")
             raise Exception(f"failure while parsing texture dictionary '{Config.chess_pieces_folder}': {e}")
+        logging.log(logging.INFO, "textures loaded")
 
     @staticmethod
     def get_texture_tag(name) -> int:
@@ -147,6 +149,12 @@ class PIECES(Enum):
     ROOK = 4
     QUEEN = 5
     KING = 6
+    @staticmethod
+    def get_name(input : str):
+        if( hasattr(PIECES, input.upper()) ):
+            return getattr(PIECES, input.upper())
+        else:
+            raise Exception(f"piece '{input}' cannot be found")
 
 
 class GameLogic:
@@ -156,9 +164,15 @@ class GameLogic:
             self.color = color
             self.piece = piece
 
+        def __eq__(self, other) -> bool:
+            try:
+                buffer = self.color == other.color and self.name == other.name
+                return buffer
+            except:
+                return False
+
         def texture_tag(self) -> int:
             name = self.color.name.lower() + '-' + self.piece.name.lower()
-            #print(f"name: '{name}'")
             return Textures.get_texture_tag(name)
 
         color: 'COLOR'
@@ -167,7 +181,16 @@ class GameLogic:
     TEXTURES = {}
 
 
-    class Move:
+    class MoveGen:
+        @staticmethod
+        def init():
+            GameLogic.MoveGen.PAWN_PROMOTION_ROWS = {COLOR.WHITE : 0, COLOR.BLACK : Config.chess_board_fields_per_axis-1}
+            # -1 because the count starts at 0; another -1 because it's the second to last row
+            GameLogic.MoveGen.PAWN_STARTING_ROWS = {COLOR.BLACK : 1, COLOR.WHITE : Config.chess_board_fields_per_axis-2}
+            GameLogic.MoveGen.PAWN_MOVE_DIRECTION = {COLOR.WHITE : -1, COLOR.BLACK : 1}   
+            
+            GameLogic.MoveGen.MOVE_FUNCTIONS = {PIECES.PAWN : GameLogic.MoveGen.pawn_moves}      
+            
         @staticmethod
         def pawn_moves(position : 'Position') -> list['Position']:
             moves = []
@@ -178,12 +201,28 @@ class GameLogic:
         def knight_moves(position : 'Position') -> list['Position']:
             pass
 
-        PROMOTION_ROWS = {}
-        PAWN_MOVE_DIRECTION = {}
-        MOVE_FUNCTIONS = {}
+        @staticmethod
+        def king_moves(position : 'Position') -> list['Position']:
+            possiblities = [(-1,-1),(-1,0),(-1,1),(0,-1),(0,1),(1,-1),(1,0),(1,1)]
+            moves = []
+            for i in possibilities:
+                try:
+                    buffer = position + Position(i)
+                    moves.append(buffer)
+                # an exception means that the position is out of bounds
+                except:
+                    pass
+            return moves
+
+
+        PAWN_PROMOTION_ROWS : dict
+        PAWN_MOVE_DIRECTION : dict
+        PAWN_STARTING_ROWS : dict
+        MOVE_FUNCTIONS : dict
 
     @staticmethod
     def init():
+        GameLogic.MoveGen.init()
         # creating board
         try:
             GameLogic.board.clear()
@@ -193,35 +232,97 @@ class GameLogic:
         for i in range(Config.chess_board_fields_per_axis):
             GameLogic.board.append( copy.deepcopy(buffer) )
 
-        #data = Config.default_setup
-        buffer = GameLogic.Piece(COLOR.WHITE, PIECES.ROOK)
-        pass
+        # setting up pieces
+        black_pieces = Config.default_setup["black"]
+        white_pieces = Config.default_setup["white"]
+
+        print(f"black pieces: {black_pieces}")
+        print(f"white pieces: {white_pieces}")
+
+        color = COLOR.BLACK
+        for i in black_pieces:
+            pass
 
     @staticmethod
-    def move() -> None:
+    def move(old_position : 'Position', new_position : 'Position', allow_captures : bool = False) -> None:
+        piece = GameLogic.get_piece(old_position)
+        if( piece is None ):
+            raise Exception(f"no piece to be moved from {old_position.to_str()}")
+
+        if( GameLogic.square_occupied(new_position) and allow_captures == False ):
+            raise Exception(f"piece would need to be captured")
+
+        if( GameLogic.square_occupied(new_position) ):
+            GameLogic.capture(new_position)
+
+        GameLogic.board[new_position.file][new_position.rank] = piece
+        GameLogic.board[old_position.file][old_position.rank] = None
+        
+        drawcall = DrawCall(piece=piece, old_position=old_position, current_position=new_position, delete_piece=False)
+        RenderedBoard.update_pieces([drawcall])
         pass
 
     @staticmethod
     def capture(position : 'Position') -> None:
-        pass
+        piece = GameLogic.get_piece(position)
+        if( piece == None ):
+            raise Exception(f"square {position.to_str()} is empty")
+
+        drawcall = DrawCall(piece=piece, old_position=position, current_position=position, delete_piece=True)
+        RenderedBoard.update_pieces([drawcall])
 
     @staticmethod
     def spawn_piece(name : 'PIECES', color : 'COLOR', position : 'Position') -> None:
         if( GameLogic.square_occupied(position) ):
+            logging.warning(f"failed to spawn in {color.name} {name.name} on '{position.to_str}'")
             raise Exception(f"square '{position.to_str()}' occupied")
 
         piece = GameLogic.Piece(color, name)
         GameLogic.board[position.file][position.rank] = piece
+        drawcall = DrawCall(piece=piece, old_position=position, current_position=position, delete_piece=False)
+        RenderedBoard.update_pieces([drawcall])
+
+    @staticmethod
+    def promote_piece(position : 'Position', piece : 'GameLogic.Piece'):
+        if( not GameLogic.square_occupied(position) ):
+            raise Exception(f"promotion attempt at '{position.to_str()}' failed")
+
+        if( GameLogic.get_piece(position) == piece ):
+            logging.warning(f"Promotion attempt on '{position.to_str()}': Cannot promote piece to itself")
+
+        GameLogic.board[position.file][position.rank] = piece
+        drawcall = DrawCall(piece=piece, old_position=position, current_position=position, delete_piece=False)
+        RenderedBoard.update_pieces([drawcall])
+
 
     @staticmethod
     def square_occupied(position : 'Position') -> bool:
         assert position.legal()
         return not GameLogic.board[position.file][position.rank] is None
 
-    board : list[list]
+    @staticmethod
+    def get_piece(position : 'Position'):
+        assert position.legal()
+        return GameLogic.board[position.file][position.rank]
 
-# responsible for saving/loading games, handling the move
+    @staticmethod
+    def execute_drawcalls() -> None:
+        RenderedBoard.update_pieces(GameLogic.drawcall_buffer)
+        GameLogic.drawcall_buffer.clear()
+
+    board : list[list]
+    drawcall_buffer : list['DrawCall'] = []
+
+# responsible for saving/loading games, handling the move currently displayed
 class GameManager:
+    @staticmethod
+    def start_game() -> None:
+        pass
+
+    @staticmethod
+    def end_game() -> None:
+        pass
+
     @staticmethod
     def revert_move() -> None:
         pass
@@ -231,16 +332,21 @@ class GameManager:
         pass
 
     @staticmethod
-    def save(filename : str):
+    def execute_displayed_move() -> None:
         pass
 
     @staticmethod
-    def load(filename : str):
+    def save(filename : str) -> None:
+        pass
+
+    @staticmethod
+    def load(filename : str) -> None:
         pass
 
     @staticmethod
     def click(position : 'Position'):
-        pass
+        if( GameManager.allowed_moves_displayed ):
+            pass
 
     active_position : 'Position'
     active_color : 'COLOR' = COLOR.WHITE
@@ -255,6 +361,28 @@ class DrawCall:
         self.current_position = current_position
         self.delete_piece = delete_piece
         self.rendered_tag = dpg.generate_uuid()
+
+    def __eq__(self, other) -> bool:
+        print("comparison at 'DrawCall'")
+        try:
+            return self.piece == other.piece and self.current_position == other.current_position and self.delete_piece == other.delete_piece
+        except:
+            return False
+
+    def __hash__(self):
+        print("'DrawCall' hashed; for some reason")
+        buffer = str(self.rendered_tag) + str(delete_piece) + old_position.to_str() + current_position.to_str() + self.piece.color.name + self.piece.name.name
+        return hash(buffer)
+
+    def invert(self) -> 'DrawCall':
+        ret = DrawCall(piece=self.piece, old_position=self.current_position, current_position=self.old_position, delete_piece=False)
+        ret.rendered_tag = self.rendered_tag
+
+        if( self.delete_piece == True ):
+            # this avoids moving another piece
+            self.old_position = self.current_position
+        return ret
+
 
     piece : 'GameLogic.Piece'
     current_position : 'Position'
@@ -448,7 +576,7 @@ class RenderedBoard:
 
             # draw call is already registered with the class
             elif( i in RenderedBoard.pieces_rendered ):
-                pass
+                print("null action")
 
             # piece needs to be moved
             elif( i.old_position in occupied_positions ):
@@ -458,6 +586,7 @@ class RenderedBoard:
                         occupied_positions[ occupied_positions.index(i.old_position) ] = i.current_position
                         RenderedBoard.pieces_rendered[j].old_position = i.old_position
                         RenderedBoard.pieces_rendered[j].current_position = i.current_position
+                        RenderedBoard.pieces_rendered[j].piece = i.piece
                         update_list.append(j)
 
             # add new drawcall for piece
@@ -467,14 +596,14 @@ class RenderedBoard:
 
             # none of the above cases; no action intended
             else:
-                pass
+                print("undefined case")
 
         RenderedBoard.render_pieces(update_list=update_list, force_rerender=False)
 
         for i in items_to_be_removed:
             RenderedBoard.pieces_rendered.remove( i )
 
-        # deleting old pieces after rendering the new, so the piece does not disappear
+        # deleting old pieces after rendering the new, so the pieces do not disappear and or shift the indexes provided to render_pieces
         if (delete_old):
             for i in delete_buffer:
                 if(dpg.does_item_exist(i)):
@@ -653,11 +782,9 @@ def main():
 
     Window.setup()
 
-    test = DrawCall(piece=GameLogic.Piece(COLOR.BLACK, PIECES.KING), old_position=Position((0,0)), current_position=Position((1,1)), delete_piece=False )
-    RenderedBoard.update_pieces( [test] )
+    GameLogic.spawn_piece(name=PIECES.KING, color=COLOR.BLACK, position=Position((1,1)))
 
-    test = DrawCall(piece=GameLogic.Piece(COLOR.WHITE, PIECES.KING), old_position=Position((0,1)), current_position=Position((2,2)), delete_piece=False )
-    RenderedBoard.update_pieces( [test] )
+    GameLogic.spawn_piece(name=PIECES.KING, color=COLOR.WHITE, position=Position((2,2)))
 
 
     dpg.create_viewport(title="Chess", large_icon=Config.large_icon, small_icon=Config.small_icon)
@@ -665,19 +792,29 @@ def main():
     dpg.setup_dearpygui()
     i = 0
     while dpg.is_dearpygui_running():
-        if( i % 400 == 150 ):
-            RenderedBoard.render_allowed_moves([Position((7,7)),Position((2,2)),Position((2,1))])
-        if( i % 400 == 300 ):
-            RenderedBoard.clear_allowed_moves()
-        if( i % 400 == 0 ):
-            RenderedBoard.render_allowed_moves([Position((5,5)),Position("a2"),Position((2,1))])
-        if( i == 300 ):
-            test = DrawCall(piece=GameLogic.Piece(COLOR.WHITE, PIECES.KING), old_position=Position((2, 2)),
-                            current_position=Position((1, 1)), delete_piece=False)
-            test2 = DrawCall(piece=GameLogic.Piece(COLOR.BLACK, PIECES.KING), old_position=Position((1, 1)),
-                            current_position=Position((1, 1)), delete_piece=True)
-            print("t")
-            RenderedBoard.update_pieces([test])
+        #if( i % 400 == 150 ):
+        #    RenderedBoard.render_allowed_moves([Position((7,7)),Position((2,2)),Position((2,1))])
+        #if( i % 400 == 300 ):
+        #    RenderedBoard.clear_allowed_moves()
+        #if( i % 400 == 0 ):
+        #    RenderedBoard.render_allowed_moves([Position((5,5)),Position("a2"),Position((2,1))])
+        if( i % 200 == 80 ):
+            #test = DrawCall(piece=GameLogic.Piece(COLOR.WHITE, PIECES.KING), old_position=Position((2, 2)),
+            #                current_position=Position((1, 1)), delete_piece=False)
+            #test2 = DrawCall(piece=GameLogic.Piece(COLOR.BLACK, PIECES.KING), old_position=Position((1, 1)),
+            #                current_position=Position((1, 1)), delete_piece=True)
+            #RenderedBoard.update_pieces([test,test2])
+            GameLogic.move( Position((2,2)), Position((1,1)), True )
+            GameLogic.promote_piece( Position((1,1)), GameLogic.Piece(COLOR.BLACK, PIECES.KNIGHT) )
+        if( i % 200 == 180 ):
+            #test = DrawCall(piece=GameLogic.Piece(COLOR.WHITE, PIECES.KING), old_position=Position((1, 1)),
+            #                current_position=Position((2, 2)), delete_piece=False)
+            #RenderedBoard.update_pieces([test])
+            GameLogic.move( Position((1,1)), Position((2,2)) )
+            GameLogic.promote_piece( Position((2,2)), GameLogic.Piece(COLOR.WHITE, PIECES.ROOK) )
+
+        #if( i == 520 ):
+        #    RenderedBoard.update_pieces([test.invert()])
 
         dpg.render_dearpygui_frame()
         i += 1
