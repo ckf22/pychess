@@ -201,12 +201,6 @@ class GameLogic:
 
     class MoveGen:
         @staticmethod
-        def unchecked_moves(position : 'Position') -> list['Position']:
-            #return GameLogic.MoveGen.MOVE_FUNCTIONS[piece.name](position, GameLogic.get_piece(position))
-            return GameLogic.MoveGen.king_moves(position, GameLogic.get_piece(position))
-
-
-        @staticmethod
         def init():
             GameLogic.MoveGen.PAWN_PROMOTION_ROWS = {COLOR.WHITE : 0, COLOR.BLACK : Config.chess_board_fields_per_axis-1}
             # -1 because the count starts at 0; another -1 because it's the second to last row
@@ -214,6 +208,12 @@ class GameLogic:
             GameLogic.MoveGen.PAWN_MOVE_DIRECTION = {COLOR.WHITE : -1, COLOR.BLACK : 1}   
             
             GameLogic.MoveGen.MOVE_FUNCTIONS = {PIECES.PAWN : GameLogic.MoveGen.pawn_moves, PIECES.KING : GameLogic.MoveGen.king_moves}      
+
+
+        @staticmethod
+        def unchecked_moves(position : 'Position') -> list['Position']:
+            #return GameLogic.MoveGen.MOVE_FUNCTIONS[piece.name](position, GameLogic.get_piece(position))
+            return GameLogic.MoveGen.king_moves(position, GameLogic.get_piece(position))
 
 
         @staticmethod
@@ -235,13 +235,9 @@ class GameLogic:
             for i in possiblities:
                 try:
                     buffer = position + i
-                    print(f"calculating move to {buffer}")
-                    # piece : 'GameLogic.Piece', old_position : 'Position', new_position : 'Position', notation_hints : list[str], additional_data : dict | None = None
                     if( GameLogic.square_occupied(buffer) == False ):
                         moves.append(  Move(piece=piece, old_position=position, new_position=buffer)  )
-                        print(f"move possible:      {buffer}")
-                    print('\n', end="")
-                # an exception means that the position is out of bounds
+                # an exception usually means that the position is out of bounds
                 except Exception as e:
                     print(e)
             return moves
@@ -412,8 +408,14 @@ class GameManager:
         pass
 
     @staticmethod
-    def execute_displayed_move(position : 'Position') -> None:
-        pass
+    def execute_displayed_move(move : 'Move') -> None:
+        GameLogic.move(move.old_position, move.new_position)
+        drawcall = DrawCall(piece=GameLogic.get_piece(move.new_position), position1=move.old_position, position_additional=move.new_position, mode=DrawCall.Mode.MOVE)
+        RenderedBoard.update_pieces([drawcall])
+        if( move.is_move_inverted == False ):
+            GameManager.played_moves.append( move )
+
+        GameManager.active_color = COLOR.invert(GameManager.active_color)
 
     @staticmethod
     def spawn(piece : 'GameLogic.Piece', position : 'Position'):
@@ -439,8 +441,13 @@ class GameManager:
             displayed_moves = [f.new_position for f in GameManager.allowed_moves_current]
             # an indicator for a possible move has been clicked
             if( position in displayed_moves ):
-                print("play move")
-                GameManager.active_color = COLOR.invert(GameManager.active_color)
+                flag = False
+                for i in GameManager.allowed_moves_current:
+                    if( i.new_position == position ):
+                        GameManager.execute_displayed_move(i)
+                        flag = True
+                assert flag == True, "excluding changes/inconsistent lists from possibilities"
+                RenderedBoard.clear_allowed_moves()
                 GameManager.allowed_moves_displayed = False
                 GameManager.active_position = None
                 GameManager.allowed_moves_current = []
@@ -450,16 +457,21 @@ class GameManager:
                 pass
 
             # another piece of the same color is being clicked; its allowed moves are to be displayed
-            elif(GameLogic.square_occupied(position) ):
+            elif(GameLogic.square_occupied(position) and not GameManager.active_position == position):
                 if( GameLogic.get_piece(position).color == GameManager.active_color ):
                     GameManager.active_position = position
                     GameManager.allowed_moves_current = GameLogic.MoveGen.unchecked_moves(position=position)
 
-                    RenderedBoard.render_allowed_moves( [f.new_position for f in GameManager.allowed_moves_current] )
+                    RenderedBoard.render_allowed_moves( [f.new_position for f in GameManager.allowed_moves_current], False, True )
 
             # a square has been clicked where the active piece cannot move; allowed moves are to be hidden
             else:
+                GameManager.allowed_moves_displayed = False
+                GameManager.active_position = None
+                GameManager.allowed_moves_current = []
                 RenderedBoard.clear_allowed_moves()
+
+        # no allowed move indicators are currently being displayed
         else:
             # if a piece is clicked, its possible moves should be rendered
             if( GameLogic.square_occupied(position) ):
@@ -467,13 +479,16 @@ class GameManager:
                     GameManager.allowed_moves_displayed = True
                     GameManager.active_position = position
                     GameManager.allowed_moves_current = GameLogic.MoveGen.unchecked_moves(position=position)
-
                     RenderedBoard.render_allowed_moves( [f.new_position for f in GameManager.allowed_moves_current] )
 
+ 
     active_position : 'Position'
     active_color : 'COLOR' = COLOR.WHITE
     allowed_moves_displayed : bool = False
     allowed_moves_current : list['Move'] = []
+
+    played_moves : list['Move'] = []
+    last_played_move_index : int = -1 # denotes a position in 'played_moves'
 
 
 class DrawCall:
@@ -530,19 +545,36 @@ class RenderedBoard:
     @staticmethod
     def render_allowed_moves(moves : list['Position'], redraw_all : bool = False, delete_old : bool = True) -> None:
         field_size = RenderedBoard.field_size()
-        for pos in moves:
-            if( redraw_all or not pos in RenderedBoard.allowed_moves_rendered.keys() ):
-                if( pos in RenderedBoard.allowed_moves_rendered.keys() ):
-                    if( dpg.does_item_exist(RenderedBoard.allowed_moves_rendered[pos]) ):
-                        dpg.delete_item( RenderedBoard.allowed_moves_rendered[pos] )
-                RenderedBoard.allowed_moves_rendered[ pos ] = dpg.draw_circle(
-                    center=(RenderedBoard.x1 + field_size * (pos.file + 0.5), RenderedBoard.y1 + field_size * (pos.rank + 0.5)), radius=field_size*0.2,
-                    color=Config.allowed_moves_indicator_color, thickness=5, parent=RenderedBoard.allowed_moves
-                )
+        to_be_deleted = []
+
+        # deleting no longer used indicators ( word used for rendered indicators of allowed moves )
         if( delete_old ):
-            for pos in RenderedBoard.allowed_moves_rendered.keys():
-                if( dpg.does_item_exist(RenderedBoard.allowed_moves_rendered[pos]) and not pos in moves ):
-                    dpg.delete_item( RenderedBoard.allowed_moves_rendered[pos] )
+            for i in RenderedBoard.allowed_moves_rendered:
+                if( not i in moves ):
+                    to_be_deleted.append(i)
+        # adding new indicators to the Board list
+        for i in moves:
+            if( not i in RenderedBoard.allowed_moves_rendered ):
+                RenderedBoard.allowed_moves_rendered[i] = None
+
+        # deleting indicators from the window and the respective pair out of the list
+        for i in to_be_deleted:
+            if(  dpg.does_item_exist( RenderedBoard.allowed_moves_rendered[i] )  ):
+                dpg.delete_item( RenderedBoard.allowed_moves_rendered[i] )
+            del RenderedBoard.allowed_moves_rendered[i]
+
+        # updating indicators
+        for i in RenderedBoard.allowed_moves_rendered:
+            # conditions for deleting an indicator
+            if( redraw_all and not RenderedBoard.allowed_moves_rendered[i] is None ):
+                dpg.delete_item( RenderedBoard.allowed_moves_rendered[i] )
+
+            # making sure no second indicator is drawn on top of an existing one to avoid an indicator whose tag is not saved
+            if( redraw_all == True or RenderedBoard.allowed_moves_rendered[i] is None ):
+                RenderedBoard.allowed_moves_rendered[i] = dpg.draw_circle(
+                    center=( RenderedBoard.x1 + (i.file + 0.5) * field_size, RenderedBoard.y1 + (i.rank + 0.5) * field_size ),
+                    radius=field_size * 0.2, thickness=5, color=[Config.allowed_moves_indicator_color], parent=RenderedBoard.allowed_moves
+                )
 
     @staticmethod
     def rerender_allowed_moves() -> None:
@@ -918,8 +950,6 @@ def main():
     dpg.show_viewport()
     dpg.setup_dearpygui()
     
-    #b = [f+'1' for f in "ABCDEFGH"] + [f+'2' for f in "ABCDEFGH"] + [f+'7' for f in "ABCDEFGH"] + [f+'8' for f in "ABCDEFGH"]
-    #pos = [Position(f) for f in list( b ) ]
     i = 0
     while dpg.is_dearpygui_running():
         dpg.render_dearpygui_frame()
