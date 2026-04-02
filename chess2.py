@@ -1,9 +1,9 @@
 #!/usr/bin/python3
-import copy
-import importlib.metadata
-import weakref
+
 import dearpygui.dearpygui as dpg
 from enum import Enum
+import copy
+import weakref
 import logging
 import string
 import json
@@ -104,6 +104,7 @@ class Position:
         else:
             raise Exception(f"invalid parameter: {type(value)}")
         if( not self.legal() ):
+            pass
             raise Exception(f"position out of bounds")
         self.file = int( self.file )
         self.rank = int( self.rank )
@@ -207,25 +208,73 @@ class GameLogic:
             GameLogic.MoveGen.PAWN_STARTING_ROWS = {COLOR.BLACK : 1, COLOR.WHITE : Config.chess_board_fields_per_axis-2}
             GameLogic.MoveGen.PAWN_MOVE_DIRECTION = {COLOR.WHITE : -1, COLOR.BLACK : 1}   
             
-            GameLogic.MoveGen.MOVE_FUNCTIONS = {PIECES.PAWN : GameLogic.MoveGen.pawn_moves, PIECES.KING : GameLogic.MoveGen.king_moves}      
+            GameLogic.MoveGen.MOVE_FUNCTIONS = {PIECES.PAWN : GameLogic.MoveGen.pawn_moves, PIECES.KING : GameLogic.MoveGen.king_moves,
+                                                PIECES.KNIGHT : GameLogic.MoveGen.knight_moves, PIECES.BISHOP : GameLogic.MoveGen.bishop_moves,
+                                                PIECES.ROOK : GameLogic.MoveGen.rook_moves, PIECES.QUEEN : GameLogic.MoveGen.queen_moves}
 
 
         @staticmethod
         def unchecked_moves(position : 'Position') -> list['Position']:
-            #return GameLogic.MoveGen.MOVE_FUNCTIONS[piece.name](position, GameLogic.get_piece(position))
-            return GameLogic.MoveGen.king_moves(position, GameLogic.get_piece(position))
+            piece = GameLogic.get_piece(position)
+            return GameLogic.MoveGen.MOVE_FUNCTIONS[piece.piece](position, GameLogic.get_piece(position))
+            #return GameLogic.MoveGen.king_moves(position, GameLogic.get_piece(position))
 
+        @staticmethod
+        def rook_moves(position : 'Position', piece : 'GameLogic.Piece'):
+            directions : list[tuple] = [(1,0),(-1,0), (0,1),(0,-1)]
+            moves : list['Move'] = []
+            for i in directions:
+                moves.extend( GameLogic.MoveGen.directional_moves(piece, position, i) )
+            return moves
+
+        @staticmethod
+        def bishop_moves(position : 'Position', piece : 'GameLogic.Piece'):
+            directions : list[tuple] = [(1,1),(-1,1), (-1,-1),(1,-1)]
+            moves : list['Move'] = []
+            for i in directions:
+                moves.extend( GameLogic.MoveGen.directional_moves(piece, position, i) )
+            return moves
+
+        @staticmethod
+        def queen_moves(position : 'Position', piece : 'GameLogic.Piece'):
+            directions : list[tuple] = [(1,0),(-1,0), (0,1),(0,-1), (1,1),(-1,1), (-1,-1),(1,-1)]
+            moves : list['Move'] = []
+            for i in directions:
+                moves.extend( GameLogic.MoveGen.directional_moves(piece, position, i) )
+            return moves
 
         @staticmethod
         def pawn_moves(position : 'Position', piece : 'GameLogic.Piece') -> list['Move']:
-            moves = []
-            return moves
+            moves : list['Move'] = []
+
+            if(  GameLogic.square_occupied( position + (0,GameLogic.MoveGen.PAWN_MOVE_DIRECTION[piece.color]) )  ==  False  ):
+                moves.append( Move(piece=piece, old_position=position, new_position=position+(0,GameLogic.MoveGen.PAWN_MOVE_DIRECTION[piece.color])) )
+
+                if(  position.rank == GameLogic.MoveGen.PAWN_STARTING_ROWS[piece.color]  and  
+                   GameLogic.square_occupied( position + (0,GameLogic.MoveGen.PAWN_MOVE_DIRECTION[piece.color]*2) )  == False  ):
+                    moves.append(  Move(piece=piece, old_position=position, new_position=position+(0,GameLogic.MoveGen.PAWN_MOVE_DIRECTION[piece.color]*2))  )
+
             pass
+
+            return moves
 
 
         @staticmethod
         def knight_moves(position : 'Position',piece : 'GameLogic.Piece') -> list['Move']:
-            pass
+            possiblities = [(-2,-1),(-2,1),(2,-1),(2,1),  (-1,-2),(-1,2),(1,-2),(1,2)]
+            moves = []
+            for i in possiblities:
+                try:
+                    buffer = position + i
+                    if( GameLogic.color_on_square(buffer, piece.color) == False ):
+                        metadata = {}
+                        if( GameLogic.color_on_square(buffer, COLOR.invert(piece.color)) ):
+                            metadata = {Move.SIGNALS.CAPTURED_PIECE : GameLogic.get_piece(buffer)}
+                        moves.append(  Move(piece=piece, old_position=position, new_position=buffer, additional_data=metadata)  )
+                # an exception usually means that the position is out of bounds
+                except Exception as e:
+                    print(e)
+            return moves
 
 
         @staticmethod
@@ -242,11 +291,36 @@ class GameLogic:
                     print(e)
             return moves
 
+        @staticmethod
+        def directional_moves(piece : 'GameLogic.Piece', position : 'Position', direction : tuple[int,int]):
+            running_position = position
+            moves : list['Move'] = []
+            try:
+                while( position.legal() ):
+                    running_position = running_position + direction
+
+                    if( GameLogic.color_on_square(running_position, piece.color) ):
+                        break
+
+                    metadata = {}
+                    if( GameLogic.color_on_square(running_position, COLOR.invert(piece.color)) ):
+                        metadata[Move.SIGNALS.CAPTURED_PIECE] = GameLogic.get_piece(running_position)
+
+                    moves.append(  Move(piece=piece, old_position=position, new_position=running_position, notation_hints=[], additional_data=metadata)  )
+
+                    if( GameLogic.square_occupied( running_position ) ):
+                        break
+
+            # an exception usually means that the running position left the confinements of the board
+            except Exception as e:
+                print(e)
+            return moves
 
         PAWN_PROMOTION_ROWS : dict
         PAWN_MOVE_DIRECTION : dict
         PAWN_STARTING_ROWS : dict
         MOVE_FUNCTIONS : dict
+        # MoveGen
 
     @staticmethod
     def init():
@@ -282,6 +356,7 @@ class GameLogic:
         piece = GameLogic.get_piece(position)
         if( piece is None ):
             raise Exception(f"square {position.to_str()} is empty")
+        GameLogic.board[position.file][position.rank] = None
 
 
     @staticmethod
@@ -303,6 +378,19 @@ class GameLogic:
             logging.warning(f"Promotion attempt on '{position.to_str()}': Cannot promote piece to itself")
 
         GameLogic.board[position.file][position.rank] = piece
+
+
+    @staticmethod
+    def color_on_square(position : 'Position', color : 'COLOR') -> bool:
+        assert position.legal()
+        buffer = GameLogic.board[position.file][position.rank]
+        if( buffer is None ):
+            return False
+        elif( isinstance(buffer, GameLogic.Piece) ):
+            return buffer.color == color
+        # this should not trigger
+        else:
+            raise Exception(f"undefined element on sqaure {position}")
 
 
     @staticmethod
@@ -331,7 +419,8 @@ class Move:
         ADDITIONAL_MOVE = 5
 
 
-    def __init__(self, piece : 'GameLogic.Piece', old_position : 'Position', new_position : 'Position', notation_hints : list[str] = [], additional_data : dict | None = None, inverted : bool = False):
+    def __init__(self, piece : 'GameLogic.Piece', old_position : 'Position', new_position : 'Position', notation_hints : list[str] = [],
+                  additional_data : dict = {}, inverted : bool = False):
         self.piece = piece
         self.old_position = old_position
         self.new_position = new_position
@@ -349,21 +438,21 @@ class Move:
         ret.is_move_inverted = not self.is_move_inverted
 
         # if there was a promotion, this swaps the original piece with the piece promoted to
-        if(  self.metadata.has_key( SIGNALS.PROMOTION )  ):
+        if(  self.metadata.has_key( Move.SIGNALS.PROMOTION )  ):
             buffer = ret.piece
-            ret.piece = self.metadata[SIGNALS.PROMOTION]
-            self.metadata[SIGNALS.PROMOTION] = buffer
+            ret.piece = self.metadata[Move.SIGNALS.PROMOTION]
+            self.metadata[Move.SIGNALS.PROMOTION] = buffer
 
         # this will spawn in a new piece
-        if(  self.metadata.has_key( SIGNALS.CAPTURED_PIECE )  ):
+        if(  self.metadata.has_key( Move.SIGNALS.CAPTURED_PIECE )  ):
             # if a position is specified the default position will be overwritten
-            if(  self.metadata.has_key( SIGNALS.CAPTURED_POSITION )  ):
+            if(  self.metadata.has_key( Move.SIGNALS.CAPTURED_POSITION )  ):
                 pass
 
-        if(  self.metadata.has_key( SIGNALS.SPAWN_PIECE )  ):
+        if(  self.metadata.has_key( Move.SIGNALS.SPAWN_PIECE )  ):
             pass
 
-        if(  self.metadata.has_key( SIGNALS.ADDITIONAL_MOVE )  ):
+        if(  self.metadata.has_key( Move.SIGNALS.ADDITIONAL_MOVE )  ):
             pass
 
     is_move_inverted : bool = False
@@ -372,7 +461,7 @@ class Move:
     old_posiion : 'Position'
     new_position : 'Position'
     # used to save everything else that's happening during a move e.g. which piece was captured, a second move for the rook when the king castles
-    metadata : dict | None  
+    metadata : dict
 
 
 # responsible for saving/loading games, handling the move currently displayed
@@ -401,6 +490,8 @@ class GameManager:
 
     @staticmethod
     def revert_move() -> None:
+        assert GameManager.last_played_move_index <= 0
+        
         pass
 
     @staticmethod
@@ -408,10 +499,18 @@ class GameManager:
         pass
 
     @staticmethod
-    def execute_displayed_move(move : 'Move') -> None:
+    def execute_move(move : 'Move') -> None:
+        drawcalls : list['DrawCall'] = []
+        if( Move.SIGNALS.CAPTURED_PIECE in move.metadata ):
+            GameLogic.capture( move.new_position )
+            drawcalls.append( DrawCall(piece=GameLogic.get_piece(move.new_position), position1=move.new_position, mode=DrawCall.Mode.DESTROY) )
+            #RenderedBoard.update_pieces([drawcall])
+
         GameLogic.move(move.old_position, move.new_position)
-        drawcall = DrawCall(piece=GameLogic.get_piece(move.new_position), position1=move.old_position, position_additional=move.new_position, mode=DrawCall.Mode.MOVE)
-        RenderedBoard.update_pieces([drawcall])
+        drawcalls.append( DrawCall(piece=GameLogic.get_piece(move.new_position), position1=move.old_position, position_additional=move.new_position, mode=DrawCall.Mode.MOVE) )
+        
+        RenderedBoard.update_pieces(drawcalls)
+
         if( move.is_move_inverted == False ):
             GameManager.played_moves.append( move )
 
@@ -444,8 +543,9 @@ class GameManager:
                 flag = False
                 for i in GameManager.allowed_moves_current:
                     if( i.new_position == position ):
-                        GameManager.execute_displayed_move(i)
+                        GameManager.execute_move(i)
                         flag = True
+                        break
                 assert flag == True, "excluding changes/inconsistent lists from possibilities"
                 RenderedBoard.clear_allowed_moves()
                 GameManager.allowed_moves_displayed = False
@@ -609,12 +709,14 @@ class RenderedBoard:
                 # this ensures the 'pattern' is shifted by 1 field each row
                 if( (i + j) % 2 == 0 ):
                     tag_buffer.append(
-                        dpg.draw_rectangle( pmin=(RenderedBoard.x1+j*field_size,RenderedBoard.y1+i*field_size), pmax=(RenderedBoard.x1+(j+1)*field_size-1,RenderedBoard.y1+(i+1)*field_size-1),
+                        dpg.draw_rectangle( pmin=(RenderedBoard.x1+j*field_size,RenderedBoard.y1+i*field_size), 
+                                            pmax=(RenderedBoard.x1+(j+1)*field_size-1,RenderedBoard.y1+(i+1)*field_size-1),
                                             fill=Config.chess_board_color1, color=Config.chess_board_color1, parent=RenderedBoard.board_layer )
                     )
                 else:
                     tag_buffer.append(
-                        dpg.draw_rectangle( pmin=(RenderedBoard.x1+j*field_size,RenderedBoard.y1+i*field_size), pmax=(RenderedBoard.x1+(j+1)*field_size-1,RenderedBoard.y1+(i+1)*field_size-1),
+                        dpg.draw_rectangle( pmin=(RenderedBoard.x1+j*field_size,RenderedBoard.y1+i*field_size), 
+                                            pmax=(RenderedBoard.x1+(j+1)*field_size-1,RenderedBoard.y1+(i+1)*field_size-1),
                                             fill=Config.chess_board_color2, color=Config.chess_board_color2, parent=RenderedBoard.board_layer )
                     )
 
@@ -732,9 +834,13 @@ class RenderedBoard:
                     # piece found
                     if( RenderedBoard.pieces_rendered[j].position1 == i.position1 ):
                         RenderedBoard.clear_element( RenderedBoard.pieces_rendered[j] )
-                        del RenderedBoard.pieces_rendered[j]                
+                        del RenderedBoard.pieces_rendered[j]
+                        occupied.remove( i.position1 )
+                        #print("headshot")
+                        break
 
             elif( i.mode == DrawCall.Mode.MOVE ):
+                assert not i.position_additional in occupied
                 # searching with indices becuase of weakreaf
                 for j in range(len(RenderedBoard.pieces_rendered)):
                     # piece found
@@ -838,6 +944,61 @@ class RenderedBoard:
     allowed_moves_rendered : dict['Position',int] = {}
     
 
+# used as window part responsible for actions such as starting a new game
+class Menu:
+    @staticmethod
+    def setup(parent_tag : int):
+        Menu.parent_tag = parent_tag
+        with dpg.child_window(parent=parent_tag, tag=Menu.window_tag, label="Menu"):
+            with dpg.group(horizontal=True, tag=Menu.game_options_group):
+                dpg.add_button(tag=Menu.start_game_button_tag, label="Start Game", callback=Menu.start_game_button_click)
+                dpg.add_button(tag=Menu.stop_game_button_tag, label="Stop Game", enabled=False, callback=Menu.stop_game_button_click)
+            with dpg.group(horizontal=True, tag=Menu.revert_advance_move_group):
+                dpg.add_button(tag=Menu.revert_button_tag, label="Revert Move", callback=GameManager.revert_move)
+                dpg.add_button(tag=Menu.advance_button_tag, label="Redo Move", callback=GameManager.advance_move)
+            with dpg.group(horizontal=True, tag=Menu.save_load_group_tag):
+                dpg.add_button(tag=Menu.save_button_tag, label="Save Game", callback=Menu.save_game_button_click)
+                dpg.add_button(tag=Menu.load_button_tag, label="Load Game", callback=Menu.load_game_button_click)
+            dpg.add_text(label="", show=False, tag=Menu.poup_parent_tag)
+            pass
+    @staticmethod
+    def resize(pos : tuple[int,int], width : int, height : int) -> None:
+        dpg.configure_item(item=Menu.window_tag, pos=pos, width=width, height=height)
+
+    @staticmethod
+    def start_game_button_click(callback, sender) -> None:  # unused arguments required by dpg
+        dpg.configure_item(item=Menu.start_game_button_tag, label="New Game")
+        dpg.configure_item(item=Menu.stop_game_button_tag, enabled=True)
+
+    @staticmethod
+    def stop_game_button_click(callback, sender):
+        pass
+        dpg.configure_item(item=Menu.stop_game_button_tag, enabled=False)
+
+    @staticmethod
+    def save_game_button_click(callback, sender):
+        pass
+
+    @staticmethod
+    def load_game_button_click(callback, sender):
+        pass
+
+    parent_tag : int
+    window_tag : int = dpg.generate_uuid()
+    game_options_group : int = dpg.generate_uuid()
+    start_game_button_tag : int = dpg.generate_uuid()
+    stop_game_button_tag : int = dpg.generate_uuid()
+
+    revert_advance_move_group : int = dpg.generate_uuid()
+    revert_button_tag : int = dpg.generate_uuid()
+    advance_button_tag : int = dpg.generate_uuid()
+    poup_parent_tag : int = dpg.generate_uuid()
+        
+    save_load_group_tag : int = dpg.generate_uuid()
+    save_button_tag : int = dpg.generate_uuid()
+    load_button_tag : int = dpg.generate_uuid()
+
+
 
 def placeholder() -> None:
     pass
@@ -862,8 +1023,7 @@ class Window:
     @staticmethod
     def setup() -> None:
         with dpg.window(tag=Window.primary_window_tag):
-            with dpg.child_window(tag=Window.t1):
-                pass
+            pass
         dpg.set_primary_window(window=Window.primary_window_tag, value=True)
 
         with dpg.handler_registry(tag=Window.global_handler_registry_tag):
@@ -874,6 +1034,7 @@ class Window:
         dpg.bind_item_handler_registry(Window.primary_window_tag, Window.handler_registry_tag)
 
         RenderedBoard.setup(Window.primary_window_tag)
+        Menu.setup(Window.primary_window_tag)
 
         Window.resize(800,600)
 
@@ -921,7 +1082,6 @@ class Window:
         for i in Window.element_proportions:
             Window.element_proportion_sum += i.relative_size
 
-    t1 : int = dpg.generate_uuid()
     handler_registry_tag : int = dpg.generate_uuid()
     global_handler_registry_tag : int = dpg.generate_uuid()
 
@@ -929,8 +1089,7 @@ class Window:
 
     element_proportion_sum : float = 0
     element_proportions : list['Element'] = [
-        Element(tag=t1, resize_function=None, relative_size=4, current_coordinates=[(0,0),(0,0)], click_handler=None),
-        #Element(tag=None, resize_function=Menu.resize, relative_size=4, current_coordinates=[(0,0),(0,0)], click_handler=None),
+        Element(tag=None, resize_function=Menu.resize, relative_size=4, current_coordinates=[(0,0),(0,0)], click_handler=None),
         Element(tag=None, resize_function=RenderedBoard.resize, relative_size=8, current_coordinates=[(0,0),(0,0)], click_handler=RenderedBoard.click_handler)
     ]
 
