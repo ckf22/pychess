@@ -95,17 +95,17 @@ class Textures:
 
 
 class Position:
-    def __init__(self, value : list[int] | tuple[int,int] | str):
+    def __init__(self, value : list[int] | tuple[int,int] | str, check_validity : bool = True):
         if( type(value) == str ):
             self.from_str(value)
-        elif( type(value) == list or type(value) == tuple ):
+        elif( isinstance(value, (list,tuple)) ):
             self.file = value[0]
             self.rank = value[1]
         else:
             raise Exception(f"invalid parameter: {type(value)}")
-        if( not self.legal() ):
-            pass
+        if( not self.legal() and check_validity ):
             raise Exception(f"position out of bounds")
+
         self.file = int( self.file )
         self.rank = int( self.rank )
 
@@ -128,7 +128,7 @@ class Position:
         return self.file >= 0 and self.rank >= 0 and self.file < Config.chess_board_fields_per_axis and self.rank < Config.chess_board_fields_per_axis
 
     def __add__(self, other : tuple) -> 'Position':
-        return Position (( self.file + other[0], self.rank + other[1] ))
+        return Position (( self.file + other[0], self.rank + other[1] ), False)
 
     def __eq__(self, other):
         return self.file == other.file and self.rank == other.rank
@@ -145,6 +145,7 @@ class Position:
 class COLOR(Enum):
     BLACK = 0
     WHITE = 1
+
     @staticmethod
     def invert(color : 'COLOR'):
         if(color == COLOR.BLACK):
@@ -163,6 +164,7 @@ class PIECES(Enum):
     ROOK = 4
     QUEEN = 5
     KING = 6
+
     @staticmethod
     def get_name(input : str):
         if( hasattr(PIECES, input.upper()) ):
@@ -187,8 +189,9 @@ class GameLogic:
                 return buffer
             except:
                 raise Exception(f"invalid comparison beetween 'GameLogic.Piece' and {str(type(other))}")
-                return False
 
+        def __str__(self) -> str:
+            return self.color.name + ' ' + self.piece.name
 
         def texture_tag(self) -> int:
             name = self.color.name.lower() + '-' + self.piece.name.lower()
@@ -216,8 +219,7 @@ class GameLogic:
         @staticmethod
         def unchecked_moves(position : 'Position') -> list['Position']:
             piece = GameLogic.get_piece(position)
-            return GameLogic.MoveGen.MOVE_FUNCTIONS[piece.piece](position, GameLogic.get_piece(position))
-            #return GameLogic.MoveGen.king_moves(position, GameLogic.get_piece(position))
+            return GameLogic.MoveGen.MOVE_FUNCTIONS[piece.piece](position, piece)
 
         @staticmethod
         def rook_moves(position : 'Position', piece : 'GameLogic.Piece'):
@@ -247,14 +249,34 @@ class GameLogic:
         def pawn_moves(position : 'Position', piece : 'GameLogic.Piece') -> list['Move']:
             moves : list['Move'] = []
 
-            if(  GameLogic.square_occupied( position + (0,GameLogic.MoveGen.PAWN_MOVE_DIRECTION[piece.color]) )  ==  False  ):
-                moves.append( Move(piece=piece, old_position=position, new_position=position+(0,GameLogic.MoveGen.PAWN_MOVE_DIRECTION[piece.color])) )
+            # moving 1 square forward
+            checking_position = position + (0,GameLogic.MoveGen.PAWN_MOVE_DIRECTION[piece.color])
+            if( checking_position.legal() ):
+                
+                if(  GameLogic.square_occupied( checking_position )  ==  False  ):
+                    moves.append( Move(piece=piece, old_position=position, new_position=checking_position, additional_data={}) )
 
-                if(  position.rank == GameLogic.MoveGen.PAWN_STARTING_ROWS[piece.color]  and  
-                   GameLogic.square_occupied( position + (0,GameLogic.MoveGen.PAWN_MOVE_DIRECTION[piece.color]*2) )  == False  ):
-                    moves.append(  Move(piece=piece, old_position=position, new_position=position+(0,GameLogic.MoveGen.PAWN_MOVE_DIRECTION[piece.color]*2))  )
+                    # only if moving 1 sqaure forward is allwoed it is worth checking for two steps forward
+                    # if this move were to block a check: this function generates moves that ignore checks and threats on the king
+                    checking_position = position + ( 0, GameLogic.MoveGen.PAWN_MOVE_DIRECTION[piece.color]*2 )
+                    if( checking_position.legal() ):
+                        if(  position.rank == GameLogic.MoveGen.PAWN_STARTING_ROWS[piece.color]  and  GameLogic.square_occupied( checking_position )  == False  ):
+                            moves.append(  Move(piece=piece, old_position=position, new_position=checking_position)  )
 
-            pass
+            # capture to the front right
+            checking_position = position + (1, GameLogic.MoveGen.PAWN_MOVE_DIRECTION[piece.color])
+            if( checking_position.legal() ):
+                if( GameLogic.color_on_square( checking_position, COLOR.invert(piece.color) ) ):
+                    metadata = {Move.SIGNALS.CAPTURED_PIECE : GameLogic.get_piece(checking_position)}
+                    moves.append(  Move(piece=piece, old_position=position, new_position=checking_position, additional_data=metadata)  )
+
+            # capture to the front left
+            checking_position = position + (-1, GameLogic.MoveGen.PAWN_MOVE_DIRECTION[piece.color])
+            if( checking_position.legal() ):
+                if( GameLogic.color_on_square( checking_position, COLOR.invert(piece.color) ) ):
+                    metadata = {Move.SIGNALS.CAPTURED_PIECE : GameLogic.get_piece(checking_position)}
+                    moves.append(  Move(piece=piece, old_position=position, new_position=checking_position, additional_data=metadata)  )
+
 
             return moves
 
@@ -264,16 +286,14 @@ class GameLogic:
             possiblities = [(-2,-1),(-2,1),(2,-1),(2,1),  (-1,-2),(-1,2),(1,-2),(1,2)]
             moves = []
             for i in possiblities:
-                try:
-                    buffer = position + i
+                buffer = position + i
+                if(buffer.legal()):
                     if( GameLogic.color_on_square(buffer, piece.color) == False ):
                         metadata = {}
                         if( GameLogic.color_on_square(buffer, COLOR.invert(piece.color)) ):
                             metadata = {Move.SIGNALS.CAPTURED_PIECE : GameLogic.get_piece(buffer)}
                         moves.append(  Move(piece=piece, old_position=position, new_position=buffer, additional_data=metadata)  )
-                # an exception usually means that the position is out of bounds
-                except Exception as e:
-                    print(e)
+
             return moves
 
 
@@ -282,38 +302,34 @@ class GameLogic:
             possiblities = [(-1,-1),(-1,0),(-1,1),(0,-1),(0,1),(1,-1),(1,0),(1,1)]
             moves = []
             for i in possiblities:
-                try:
-                    buffer = position + i
+                buffer = position + i
+                if( buffer.legal ):
                     if( GameLogic.square_occupied(buffer) == False ):
                         moves.append(  Move(piece=piece, old_position=position, new_position=buffer)  )
-                # an exception usually means that the position is out of bounds
-                except Exception as e:
-                    print(e)
             return moves
 
         @staticmethod
         def directional_moves(piece : 'GameLogic.Piece', position : 'Position', direction : tuple[int,int]):
-            running_position = position
+            running_position = position + direction
             moves : list['Move'] = []
-            try:
-                while( position.legal() ):
-                    running_position = running_position + direction
+            while( running_position.legal() ):
 
-                    if( GameLogic.color_on_square(running_position, piece.color) ):
-                        break
+                # a piece cannot jump across a piece of the same color
+                if( GameLogic.color_on_square(running_position, piece.color) ):
+                    break
 
-                    metadata = {}
-                    if( GameLogic.color_on_square(running_position, COLOR.invert(piece.color)) ):
-                        metadata[Move.SIGNALS.CAPTURED_PIECE] = GameLogic.get_piece(running_position)
+                metadata = {}
+                # a piece of the opposite color can be captured
+                if( GameLogic.color_on_square(running_position, COLOR.invert(piece.color)) ):
+                    metadata[Move.SIGNALS.CAPTURED_PIECE] = GameLogic.get_piece(running_position)
 
-                    moves.append(  Move(piece=piece, old_position=position, new_position=running_position, notation_hints=[], additional_data=metadata)  )
+                moves.append(  Move(piece=piece, old_position=position, new_position=running_position, notation_hints=[], additional_data=metadata)  )
 
-                    if( GameLogic.square_occupied( running_position ) ):
-                        break
+                if( GameLogic.square_occupied(running_position) ):
+                    break
 
-            # an exception usually means that the running position left the confinements of the board
-            except Exception as e:
-                print(e)
+                running_position = running_position + direction
+
             return moves
 
         PAWN_PROMOTION_ROWS : dict
@@ -337,6 +353,7 @@ class GameLogic:
 
     @staticmethod
     def move(old_position : 'Position', new_position : 'Position', allow_captures : bool = False) -> None:
+        assert old_position.legal() and new_position.legal()
         piece = GameLogic.get_piece(old_position)
         if( piece is None ):
             raise Exception(f"no piece to be moved from {old_position.to_str()}")
@@ -353,6 +370,7 @@ class GameLogic:
 
     @staticmethod
     def capture(position : 'Position') -> None:
+        assert position.legal()
         piece = GameLogic.get_piece(position)
         if( piece is None ):
             raise Exception(f"square {position.to_str()} is empty")
@@ -361,6 +379,7 @@ class GameLogic:
 
     @staticmethod
     def spawn_piece(name : 'PIECES', color : 'COLOR', position : 'Position') -> None:
+        assert position.legal()
         if( GameLogic.square_occupied(position) ):
             logging.warning(f"failed to spawn in {color.name} {name.name} on '{position.to_str}'")
             raise Exception(f"square '{position.to_str()}' occupied")
@@ -371,6 +390,7 @@ class GameLogic:
 
     @staticmethod
     def promote_piece(position : 'Position', piece : 'GameLogic.Piece'):
+        assert position.legal()
         if( not GameLogic.square_occupied(position) ):
             raise Exception(f"promotion attempt at '{position.to_str()}' failed")
 
@@ -404,6 +424,21 @@ class GameLogic:
         assert position.legal()
         return GameLogic.board[position.file][position.rank]
 
+    @staticmethod
+    def visualise():
+        ret = ' ' * (len(GameLogic.board)*2 + 1)
+        ret += '\n'
+        for i in GameLogic.board:
+            ret += ' '
+            for j in i:
+                try:
+                    ret += j.piece.name[0].upper()
+                except:
+                    ret += '×'
+                ret += ' '
+            ret += '\n'
+        return ret
+
 
     board : list[list]
 
@@ -415,7 +450,7 @@ class Move:
         CAPTURED_PIECE = 1
         CAPTURED_POSITION = 2
         SPAWN_PIECE = 3
-        DELETE_PIECE = 4
+        SPAWN_POSITION = 4
         ADDITIONAL_MOVE = 5
 
 
@@ -430,38 +465,71 @@ class Move:
             self.generate_notation(notation_hints)
 
     def generate_notation(self, notation_hints : list[str]) -> str:
-        self.notation = ""
+        self.notation = "".join(notation_hints)
+        self.notation += self.piece.piece.name[0].upper()
+        self.notation += self.new_position.to_str()
         return self.notation 
 
     def invert(self) -> 'Move':
         ret = Move(piece=self.piece, old_position=self.new_position, new_position=self.old_position)
         ret.is_move_inverted = not self.is_move_inverted
+        ### funny bug when this line is removed
+        ret.metadata.clear()
 
         # if there was a promotion, this swaps the original piece with the piece promoted to
-        if(  self.metadata.has_key( Move.SIGNALS.PROMOTION )  ):
-            buffer = ret.piece
+        if( Move.SIGNALS.PROMOTION in self.metadata.keys() ):
             ret.piece = self.metadata[Move.SIGNALS.PROMOTION]
-            self.metadata[Move.SIGNALS.PROMOTION] = buffer
+            ret.metadata[Move.SIGNALS.PROMOTION] = self.piece
 
         # this will spawn in a new piece
-        if(  self.metadata.has_key( Move.SIGNALS.CAPTURED_PIECE )  ):
-            # if a position is specified the default position will be overwritten
-            if(  self.metadata.has_key( Move.SIGNALS.CAPTURED_POSITION )  ):
-                pass
+        if( Move.SIGNALS.CAPTURED_PIECE in self.metadata.keys()  ):
+            ret.metadata[Move.SIGNALS.SPAWN_PIECE] = self.metadata[Move.SIGNALS.CAPTURED_PIECE]
 
-        if(  self.metadata.has_key( Move.SIGNALS.SPAWN_PIECE )  ):
-            pass
+        # if a position is specified the default position will be overwritten
+        if( Move.SIGNALS.CAPTURED_POSITION in self.metadata ):
+            ret.metadata[Move.SIGNALS.SPAWN_POSITION] = self.metadata[Move.SIGNALS.CAPTURED_POSITION]
+            
+        # default spawn position for a piece is the old position of the piece 'self.piece'
+        if( Move.SIGNALS.SPAWN_PIECE in self.metadata.keys() ):
+            print(f"piece spawn added: {self.metadata[Move.SIGNALS.SPAWN_PIECE]}")
+            ret.metadata[Move.SIGNALS.CAPTURED_PIECE] = self.metadata[Move.SIGNALS.SPAWN_PIECE]
 
-        if(  self.metadata.has_key( Move.SIGNALS.ADDITIONAL_MOVE )  ):
-            pass
+        # copying a possible specified spawn loaction
+        if( Move.SIGNALS.SPAWN_POSITION in self.metadata ):
+            ret.metadata[Move.SIGNALS.CAPTURED_POSITION] = self.metadata[Move.SIGNALS.SPAWN_POSITION]
+
+        if( Move.SIGNALS.ADDITIONAL_MOVE in self.metadata.keys() ):
+            ret.metadata[Move.SIGNALS.ADDITIONAL_MOVE] = self.metadata[Move.SIGNALS.ADDITIONAL_MOVE]
+
+        return ret
+
+    def has_element(self, element : 'Move.SIGNALS') -> bool:
+        assert isinstance(element, Move.SIGNALS)
+        buffer = element in self.metadata.keys()
+        if( buffer == False ):
+            return False
+        return not self.metadata[element] is None
+
+    def visualise(self) -> str:
+        ret = ''
+        ret += self.piece.color.name
+        ret += ' '
+        ret += self.piece.piece.name
+        ret += ": "
+        ret += self.old_position.to_str()
+        ret += " -> "
+        ret += self.new_position.to_str()
+        ret += ' | '
+        ret += str(self.metadata)
+        return ret
 
     is_move_inverted : bool = False
     piece : 'GameLogic.Piece'
-    notation : str
-    old_posiion : 'Position'
+    notation : str = ""
+    old_position : 'Position'
     new_position : 'Position'
-    # used to save everything else that's happening during a move e.g. which piece was captured, a second move for the rook when the king castles
-    metadata : dict
+    # used to save everything else that's happening during a move e.g. which piece was captured, a second move for the rook when the king castles etc
+    metadata : dict = {}
 
 
 # responsible for saving/loading games, handling the move currently displayed
@@ -490,34 +558,83 @@ class GameManager:
 
     @staticmethod
     def revert_move() -> None:
-        assert GameManager.last_played_move_index <= 0
-        
+        assert GameManager.last_played_move_index < 0
+        if( GameManager.last_played_move_index < -len(GameManager.played_moves) ):
+            raise Exception("no more moves to revert")
+        GameManager.execute_move( GameManager.played_moves[GameManager.last_played_move_index].invert(), False )
+        GameManager.last_played_move_index -= 1
         pass
 
     @staticmethod
     def advance_move() -> None:
-        pass
+        if( GameManager.last_played_move_index == -1 ):
+            raise Exception("No more moves to redo")
+        assert GameManager.last_played_move_index < 0
+        GameManager.last_played_move_index += 1
+        GameManager.execute_move( GameManager.played_moves[GameManager.last_played_move_index], False )
 
-    @staticmethod
-    def execute_move(move : 'Move') -> None:
+    @staticmethod  # player move is used to indicate whether the move being executed was explicitly played by the player or is used to revert/redo a move
+    def execute_move(move : 'Move', player_move : bool = True) -> None:
+        assert isinstance(move, Move)
+
+        # a player has made a move while not the latest move was displayed
+        if( player_move == True and GameManager.last_played_move_index != -1 ):
+            GameManager.played_moves = GameManager.played_moves[:GameManager.last_played_move_index+1]
+            GameManager.last_played_move_index = -1
+            try:
+                print(f"clipping last moves; new last move{GameManager.played_moves[-1].notation}")
+            except Exception as e:
+                print(e)
+
         drawcalls : list['DrawCall'] = []
-        if( Move.SIGNALS.CAPTURED_PIECE in move.metadata ):
-            GameLogic.capture( move.new_position )
-            drawcalls.append( DrawCall(piece=GameLogic.get_piece(move.new_position), position1=move.new_position, mode=DrawCall.Mode.DESTROY) )
-            #RenderedBoard.update_pieces([drawcall])
 
+        # capturing a piece
+        if( Move.SIGNALS.CAPTURED_PIECE in move.metadata ):
+            position_ = move.new_position
+            if( Move.SIGNALS.CAPTURED_POSITION in move.metadata ):
+                position_ = move.metadata[Move.SIGNALS.CAPTURED_POSITION]
+            print(f"l587; capture on {position_}")
+            GameLogic.capture( position_ )
+            drawcalls.append( DrawCall(piece=GameLogic.get_piece(position_), position1=position_, mode=DrawCall.Mode.DESTROY) )
+
+        # moving the original piece
+        print(f"moving {move.piece}: {move.old_position} -> {move.new_position}")
         GameLogic.move(move.old_position, move.new_position)
         drawcalls.append( DrawCall(piece=GameLogic.get_piece(move.new_position), position1=move.old_position, position_additional=move.new_position, mode=DrawCall.Mode.MOVE) )
-        
+
+        # spawning a new piece
+        if( Move.SIGNALS.SPAWN_PIECE in move.metadata.keys() ):
+            position_ = move.old_position
+            if( Move.SIGNALS.SPAWN_POSITION in move.metadata ):
+                position_ = move.metadata[Move.SIGNALS.SPAWN_POSITION]
+
+            print(f"l600; new piece '{move.metadata[Move.SIGNALS.SPAWN_PIECE]}' on {position_}")
+            GameLogic.spawn_piece( name=move.metadata[Move.SIGNALS.SPAWN_PIECE].piece, color=move.metadata[Move.SIGNALS.SPAWN_PIECE].color, position=position_ )
+            drawcalls.append( DrawCall( piece=move.metadata[Move.SIGNALS.SPAWN_PIECE], mode=DrawCall.Mode.CREATE, position1=position_ ) )
+
+        # used for castling
+        if( Move.SIGNALS.ADDITIONAL_MOVE in move.metadata ):
+            print(f"additional move")
+            GameManager.execute_move( move.metadata[Move.SIGNALS.ADDITIONAL_MOVE], False )
+
         RenderedBoard.update_pieces(drawcalls)
 
-        if( move.is_move_inverted == False ):
+        if( move.is_move_inverted == False and player_move == True ):
             GameManager.played_moves.append( move )
 
+        print(f"move executed: '{move.visualise()}';\ninversion: {move.is_move_inverted};\n")
+        #print("current board: ")
+        #print(GameLogic.visualise())
+
+        # state variables are overwritten so allowed moves are cleared when a move is reverted or advanced
         GameManager.active_color = COLOR.invert(GameManager.active_color)
+        RenderedBoard.clear_allowed_moves()
+        GameManager.active_position = None
+        GameManager.allowed_moves_displayed = False
+        GameManager.allowed_moves_current = []
 
     @staticmethod
-    def spawn(piece : 'GameLogic.Piece', position : 'Position'):
+    def spawn(piece : 'GameLogic.Piece', position : 'Position') -> list['DrawCall']:
         GameLogic.spawn_piece(name=piece.piece, color=piece.color, position=position)
         drawcall = DrawCall(piece=piece, position1=position, mode=DrawCall.Mode.CREATE)
         RenderedBoard.update_pieces([drawcall])
@@ -547,7 +664,6 @@ class GameManager:
                         flag = True
                         break
                 assert flag == True, "excluding changes/inconsistent lists from possibilities"
-                RenderedBoard.clear_allowed_moves()
                 GameManager.allowed_moves_displayed = False
                 GameManager.active_position = None
                 GameManager.allowed_moves_current = []
@@ -569,7 +685,6 @@ class GameManager:
                 GameManager.allowed_moves_displayed = False
                 GameManager.active_position = None
                 GameManager.allowed_moves_current = []
-                RenderedBoard.clear_allowed_moves()
 
         # no allowed move indicators are currently being displayed
         else:
@@ -826,17 +941,17 @@ class RenderedBoard:
         for i in updates:
             if( i.mode == DrawCall.Mode.CREATE ):
                 assert not i.position1 in occupied
+                occupied.append( i.position1 )
                 RenderedBoard.pieces_rendered.append(i)
                 refs.append(  weakref.ref( RenderedBoard.pieces_rendered[-1] )  )
 
             elif( i.mode == DrawCall.Mode.DESTROY ):
                 for j in range(len(RenderedBoard.pieces_rendered)):
                     # piece found
-                    if( RenderedBoard.pieces_rendered[j].position1 == i.position1 ):
+                    if( RenderedBoard.pieces_rendered[j].position1 == i.position1):
                         RenderedBoard.clear_element( RenderedBoard.pieces_rendered[j] )
                         del RenderedBoard.pieces_rendered[j]
                         occupied.remove( i.position1 )
-                        #print("headshot")
                         break
 
             elif( i.mode == DrawCall.Mode.MOVE ):
@@ -844,31 +959,38 @@ class RenderedBoard:
                 # searching with indices becuase of weakreaf
                 for j in range(len(RenderedBoard.pieces_rendered)):
                     # piece found
-                    if( RenderedBoard.pieces_rendered[j].position1 == i.position1 ):
+                    if( RenderedBoard.pieces_rendered[j].position1 == i.position1 and RenderedBoard.pieces_rendered[j].piece == i.piece):
                         assert RenderedBoard.pieces_rendered[j].piece == i.piece
+                        occupied.remove( i.position1 )
+                        occupied.append( i.position_additional )
                         RenderedBoard.pieces_rendered[j].position1 = i.position_additional
                         RenderedBoard.pieces_rendered[j].position_additional = None
                         refs.append(  weakref.ref( RenderedBoard.pieces_rendered[j] )  )
+                        break
 
             elif( i.mode == DrawCall.Mode.PROMOTE ):
                 assert i.piece != i.new_piece
                 assert i.position_additional is None
                 for j in range(len(RenderedBoard.pieces_rendered)):
                     # piece found
-                    if( RenderedBoard.pieces_rendered[j].position1 == i.position1 ):
+                    if( RenderedBoard.pieces_rendered[j].position1 == i.position1 and RenderedBoard.pieces_rendered[j].piece == i.piece):
                         RenderedBoard.pieces_rendered[j].piece = i.new_piece
                         RenderedBoard.pieces_rendered[j].new_piece = None
                         refs.append(  weakref.ref( RenderedBoard.pieces_rendered[j] )  )
+                        break
 
             elif( i.mode == DrawCall.Mode.PROMOTE_MOVE ):
                 for j in range(len(RenderedBoard.pieces_rendered)):
                     # piece found
-                    if( RenderedBoard.pieces_rendered[j].position1 == i.position1 ):
+                    if( RenderedBoard.pieces_rendered[j].position1 == i.position1 and RenderedBoard.pieces_rendered[j].piece == i.piece):
                         RenderedBoard.pieces_rendered[j].position1 = i.position_additional
                         RenderedBoard.pieces_rendered[j].position_additional = None
                         RenderedBoard.pieces_rendered[j].piece = i.new_piece
                         RenderedBoard.pieces_rendered[j].new_piece = None
+                        occupied.remove( i.position1 )
+                        occupied.append( i.position_additional )
                         refs.append(  weakref.ref( RenderedBoard.pieces_rendered[j] )  )
+                        break
 
             else:
                 raise Exception(f"undefined value of enum 'DrawCall.Mode': {i.mode}")
